@@ -49,7 +49,7 @@ export async function toggleChannel(formData: FormData) {
 
 export async function saveProduct(_: InsurerActionState, formData: FormData): Promise<InsurerActionState> {
   const session = await requireInsurerAdmin();
-  const parsed = z.object({ id: optionalUuid, name: z.string().trim().min(2).max(140), channelId: z.string().uuid(), branchId: z.string().uuid(), allCities: z.boolean(), commission: z.coerce.number().min(0).max(1).optional().default(0) }).safeParse({ id: formData.get("id") || "", name: formData.get("name"), channelId: formData.get("channelId"), branchId: formData.get("branchId"), allCities: formData.get("allCities") === "on", commission: formData.get("commission") ?? undefined });
+  const parsed = z.object({ id: optionalUuid, name: z.string().trim().min(2).max(140), channelId: z.string().uuid(), branchId: z.string().uuid(), allCities: z.boolean(), commission: z.coerce.number().min(0).max(100).optional().default(0) }).safeParse({ id: formData.get("id") || "", name: formData.get("name"), channelId: formData.get("channelId"), branchId: formData.get("branchId"), allCities: formData.get("allCities") === "on", commission: formData.get("commission") ?? undefined });
   if (!parsed.success) return invalid(parsed.error.flatten().fieldErrors);
   const db = createAdminClient();
   const [{ data: channel }, { data: branch }] = await Promise.all([
@@ -57,7 +57,7 @@ export async function saveProduct(_: InsurerActionState, formData: FormData): Pr
     db.from("aseguradora_ramo").select("id").eq("id", parsed.data.branchId).eq("aseguradora_id", session.insurerId!).eq("activo", true).maybeSingle(),
   ]);
   if (!channel || !branch) return failure("El canal o ramo no pertenece a tu aseguradora o está inactivo.");
-  const values = { aseguradora_id: session.insurerId!, canal_id: channel.id, aseguradora_ramo_id: branch.id, nombre: parsed.data.name, aplica_todas_ciudades: parsed.data.allCities, comision_canal_pct: parsed.data.commission };
+  const values = { aseguradora_id: session.insurerId!, canal_id: channel.id, aseguradora_ramo_id: branch.id, nombre: parsed.data.name, aplica_todas_ciudades: parsed.data.allCities, comision_canal_pct: Math.round(parsed.data.commission * 100) / 10000 }; // UI captura % (12) → se guarda fracción 0..1 (0.12)
   const result = parsed.data.id
     ? await db.from("producto").update(values).eq("id", parsed.data.id).eq("aseguradora_id", session.insurerId!).select("id").maybeSingle()
     : await db.from("producto").insert(values).select("id").single();
