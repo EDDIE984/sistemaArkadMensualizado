@@ -39,7 +39,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Sea
       <Kpi icon={CarFront} label="Vehículos emitidos" value={num(current.vehicles)} delta={delta(current.vehicles, previous.vehicles)} />
       <Kpi icon={Users} label="Clientes" value={num(current.clients)} delta={delta(current.clients, previous.clients)} hint={`${num(data.portfolioClients)} en la cartera`} />
       <Kpi icon={BadgeDollarSign} label="Comisión del período" value={money(current.commission)} delta={delta(current.commission, previous.commission)} accent />
-      <Kpi icon={Wallet} label="Comisiones futuras" value={money(data.futureCommission)} hint={`Cuotas por vencer de ${num(data.futurePolicies)} ${data.futurePolicies === 1 ? "póliza" : "pólizas"}`} />
+      <Kpi icon={Wallet} label="Comisiones proyectadas" value={money(data.futureCommission)} hint={`Cuotas por vencer de ${num(data.futurePolicies)} ${data.futurePolicies === 1 ? "póliza" : "pólizas"}`} />
       <Kpi icon={CircleDollarSign} label="Prima neta del período" value={money(current.premium)} delta={delta(current.premium, previous.premium)} />
       <Kpi icon={FileClock} label="Órdenes pendientes" value={num(data.pendingOrders)} hint="Por emitir (hoy)" href="/canal/cotizaciones" />
       <Kpi icon={CalendarClock} label="Próximos a vencer" value={num(data.expiring.length)} hint={expiryLabel} href="#vencimientos" tone={data.expiring.length ? "warn" : undefined} />
