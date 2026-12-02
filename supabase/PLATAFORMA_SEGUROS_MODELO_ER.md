@@ -15,7 +15,8 @@
 ## 1. Concepto del negocio
 
 Plataforma tipo marketplace donde **varias aseguradoras (tenants)** configuran
-sus propios productos de seguro vehicular. Cada aseguradora:
+sus propios productos de seguro **vehicular** y de **asistencia celular**
+(regla 20). Cada aseguradora:
 
 - Define sus **productos**, divididos en **canales** (ej. EMPRESAS / INDIVIDUAL,
   o canales adicionales que ella misma cree).
@@ -167,6 +168,7 @@ erDiagram
         uuid aseguradora_ramo_id FK
         string nombre
         decimal comision_canal_pct "corte interno del canal sobre prima neta mensual (0..1); no afecta al cliente"
+        decimal tasa_mensual "solo ASISTENCIA_CELULAR: tasa única mensual (0..1); null en VEHICULO"
         boolean aplica_todas_ciudades
         boolean activo
         timestamp creado_en
@@ -174,7 +176,7 @@ erDiagram
 
     RAMO_BASE {
         uuid id PK
-        string nombre "VEHICULO | VIDA | ASISTENCIA_MEDICA | HOGAR..."
+        string nombre "VEHICULO | ASISTENCIA_CELULAR | VIDA | ASISTENCIA_MEDICA | HOGAR..."
         text descripcion
         boolean activo
     }
@@ -225,6 +227,8 @@ erDiagram
         uuid id PK
         string nombre
         text descripcion_generica
+        uuid ramo_base_id FK "null = vale para cualquier ramo"
+        int orden "orden sugerido en el catálogo"
         boolean activo
     }
 
@@ -248,6 +252,7 @@ erDiagram
         uuid producto_id FK
         uuid cobertura_base_id FK
         decimal valor_o_porcentaje
+        text condicion "null = usa descripcion_generica del catálogo"
         int orden
         boolean activo
     }
@@ -472,8 +477,10 @@ erDiagram
         string color
         decimal valor_asegurado
         string estado_vh "NUEVO | USADO"
-        string uso
+        string uso "null en CELULAR"
         string placa
+        string tipo_bien "VEHICULO | CELULAR"
+        string imei "15 dígitos; obligatorio en CELULAR"
     }
 
     COTIZACION {
@@ -490,7 +497,7 @@ erDiagram
         date fecha_fin_vigencia "calculada: inicio + años - 1 día"
         int total_dias "diferencia inclusiva entre las fechas"
         decimal tasa_promedio
-        int nivel_riesgo
+        int nivel_riesgo "null en ASISTENCIA_CELULAR"
         decimal cuota_fija_mensual
         decimal comision_canal_pct "snapshot de PRODUCTO.comision_canal_pct al cotizar (0..1); interno"
         string estado "PENDIENTE|ACEPTADA|RECHAZADA|EXPIRADA"
@@ -503,6 +510,7 @@ erDiagram
         uuid cotizacion_id FK
         uuid producto_cobertura_id FK
         decimal valor_aplicado
+        text condicion_aplicada "snapshot de la condición al cotizar"
     }
 
     COTIZACION_DEDUCIBLE {
@@ -621,7 +629,7 @@ erDiagram
     INSPECCION {
         uuid id PK
         uuid cotizacion_id FK "unique — una inspección por cotización"
-        string carroceria "SEDAN|SUV|STATION_WAGON|HATCHBACK|LCV|CAMIONETA|MINIVAN"
+        string carroceria "SEDAN|SUV|STATION_WAGON|HATCHBACK|LCV|CAMIONETA|MINIVAN|CELULAR"
         string estado "EN_PROGRESO|COMPLETADA (derivado de slots requeridos; informativo)"
         string origen "AUTOGESTION|CANAL (snapshot de COTIZACION.origen)"
         string analisis_estado "PENDIENTE|EN_PROCESO|COMPLETADO|CON_ERRORES (rollup del análisis IA)"
@@ -753,6 +761,22 @@ importa y no debe alterarse.
    cambio de estado de la póliza), nunca una acción manual del cliente. De
    ahí en adelante, cada pago que se registre manualmente crea una fila en
    `PAGO` ligada a su `cobranza_id` correspondiente.
+
+### Variante: ramo Asistencia Celular
+
+Cambian los pasos 3 a 5 (regla 20):
+
+- **Paso 3:** el bien es un celular. Se guarda en `VEHICULO` con
+  `tipo_bien = CELULAR`, marca y modelo en texto libre, `imei`, color, estado y
+  valor asegurado. Sin tipo de vehículo, año, uso ni placa.
+- **Paso 4:** no se consultan `RIESGO_*`, `TASA_POR_NIVEL_RIESGO` ni
+  `TARIFA_BASE`. Se lee `PRODUCTO.tasa_mensual`.
+- **Paso 5:** `tasa_promedio = tasa_mensual * 12` y `nivel_riesgo = NULL`. No
+  aplica `TABLA_PERDIDAS`. Las coberturas son un paquete cerrado: se incluyen
+  todas las `PRODUCTO_COBERTURA` activas.
+
+El resto del flujo (cotización, certificado, inspección, póliza, cobranza,
+pagos, cancelaciones) es el mismo.
 
 ### Variante: cotización asistida por un agente de canal
 
@@ -943,7 +967,9 @@ vía `datos_nuevos.accion`), no cada foto ni cada daño.
    personales con los del archivo (sin tocar credenciales ni
    `estado_registro`) y se vincula en `CANAL_CLIENTE`; si no, se crea con
    `estado_registro = SIN_ACCESO`. El guardado es **todo o nada**: una sola
-   transacción; si alguna fila falla no se guarda ninguna.
+   transacción; si alguna fila falla no se guarda ninguna. Las columnas del
+   bien dependen del ramo del producto; en Asistencia Celular el IMEI no puede
+   repetirse en el archivo.
 8. **Auditoría genérica**: la tabla `AUDITORIA` es agnóstica a la entidad
    (patrón `entidad` + `entidad_id` + JSON antes/después) para no crear una
    tabla de historial por cada entidad. Se registra al menos en: `COTIZACION`
@@ -968,7 +994,7 @@ vía `datos_nuevos.accion`), no cada foto ni cada daño.
    ese momento, para que cambios posteriores en la configuración del producto
    no alteren cotizaciones ya emitidas.
 10. **Ramo dentro de un plan de suscripción**: `RAMO_BASE` es un catálogo
-   general de la plataforma (VEHICULO, VIDA, ASISTENCIA_MEDICA, HOGAR...).
+   general de la plataforma (VEHICULO, ASISTENCIA_CELULAR, VIDA, ASISTENCIA_MEDICA, HOGAR...).
    Cada `ASEGURADORA` contrata un `PLAN_SUSCRIPCION` (registrado en
    `ASEGURADORA_SUSCRIPCION`, con histórico de vigencia), y ese plan define
    qué ramos tiene disponibles (`PLAN_SUSCRIPCION_RAMO`). Dentro de lo que su
@@ -1047,7 +1073,9 @@ vía `datos_nuevos.accion`), no cada foto ni cada daño.
     `carroceria` (`SEDAN|SUV|STATION_WAGON|HATCHBACK|LCV|CAMIONETA|MINIVAN`) se
     elige al inspeccionar y vive en `INSPECCION`, **no** en `VEHICULO`
     (`VEHICULO.tipo_vehiculo_id` es la categoría tarifaria del producto, no la
-    forma de la carrocería). El catálogo de tomas (slots) y la matriz
+    forma de la carrocería). Para un bien `CELULAR` la carrocería es siempre
+    `CELULAR` (no se elige) con 6 tomas propias, y el análisis usa un criterio
+    de celulares; el servidor exige que la carrocería corresponda al `tipo_bien`. El catálogo de tomas (slots) y la matriz
     `carroceria → slots requeridos` viven en código (`lib/inspeccion/slots.ts`),
     no en tablas: no son catálogos editables por tenant y la BD sólo fija los
     dominios con CHECK. Las fotos se guardan en Supabase Storage privado (bucket
@@ -1142,8 +1170,8 @@ vía `datos_nuevos.accion`), no cada foto ni cada daño.
       emitida ni futura) en los indicadores.
     - El detalle del cliente muestra la fecha de emisión, la fecha de
       cancelación y la cuota desde la que se canceló.
-    - Carga por Excel: identifica la póliza por cédula del cliente + placa +
-      producto; es todo o nada (si una fila falla no se cancela ninguna).
+    - Carga por Excel: identifica la póliza por cédula del cliente + placa o
+      IMEI + producto; es todo o nada (si una fila falla no se cancela ninguna).
 
 19. **Nivelación por cancelación.** Toda cancelación genera un registro en
     `NIVELACION` con `valor = Σ AMORTIZACION_MENSUAL.nivelacion_acumulada` de
@@ -1163,6 +1191,42 @@ vía `datos_nuevos.accion`), no cada foto ni cada daño.
       ser futura ni anterior a la emisión. El canal ve que la póliza se canceló
       por pérdida total (fecha y reclamo), nunca el valor; la aseguradora ve el
       desglose en el detalle de la póliza.
+
+20. **Ramo Asistencia Celular.** `RAMO_BASE.nombre = 'ASISTENCIA_CELULAR'`.
+    Funciona con los mismos módulos que VEHICULO y se configura por canal.
+    - **Una tasa por producto:** `PRODUCTO.tasa_mensual` (decimal 0..1) se
+      aplica al valor asegurado de cada mes, en todos los años de vigencia. No
+      usa `RIESGO_*`, `TASA_POR_NIVEL_RIESGO`, `TARIFA_BASE` ni
+      `TASA_ANUAL_PRODUCTO`. `COTIZACION.tasa_promedio` guarda la tasa anual
+      (`tasa_mensual * 12`) y `nivel_riesgo` queda `NULL`. Sin `tasa_mensual`
+      no se puede cotizar.
+    - Cargos, impuestos (`PARAMETRO_MODELO_MENSUAL`), depreciación
+      (`TABLA_DEPRECIACION`), comisión del canal, cuota fija y nivelación son
+      los mismos de VEHICULO.
+    - **Bien asegurado:** `VEHICULO` representa el bien (nombre histórico).
+      `tipo_bien` distingue `VEHICULO` y `CELULAR`; `CELULAR` exige `imei` de
+      15 dígitos y `VEHICULO` exige `uso`. Un bien solo se reutiliza en
+      productos de su mismo ramo y una cotización no cambia de ramo. Si el
+      bien de una orden (vehículo o celular) lo usa otra cotización, editar la
+      orden crea otro registro y no altera el de la otra.
+    - **Ramo del producto:** solo cambia si no tiene cotizaciones, y al cambiar
+      se desactivan sus coberturas.
+    - **Cobertura cerrada:** la cotización incluye todas las coberturas
+      activas del producto; no se pueden desmarcar y el servidor lo exige.
+      Cada una lleva su condición (`PRODUCTO_COBERTURA.condicion`, o
+      `COBERTURA_BASE.descripcion_generica` si es `NULL`), que se congela en
+      `COTIZACION_COBERTURA.condicion_aplicada`. Una cobertura sin condición
+      se muestra como "Incluida".
+    - **Productos iniciales:** Cobertura Cerrada (0,48 % mensual) y Cobertura
+      Cerrada + Desgravamen (0,78 % mensual). Desgravamen depende del plan: solo
+      la lleva el segundo producto.
+    - **Certificado propio:** plantilla de Asistencia Celular con equipo, IMEI
+      y tabla Cobertura / Condición; la numeración y el envío son los de la
+      regla 17.
+    - **Consultas con ambos ramos:** las pantallas y Excel muestran los dos
+      ramos juntos, con etiqueta de ramo y placa o IMEI; la aseguradora puede
+      filtrar por ramo. El ramo sale de `PRODUCTO → ASEGURADORA_RAMO →
+      RAMO_BASE`.
 
 ---
 
@@ -1247,6 +1311,9 @@ tasa_anual(y>1) = lookup(TASA_ANUAL_PRODUCTO WHERE producto_id = X, numero_anio 
                                                      -- que cada agente lo escriba a mano
                                                      -- por cotización.
 ```
+
+En **Asistencia Celular** (regla 20) no hay promedio de factores:
+`tasa_anual(y) = PRODUCTO.tasa_mensual * 12` para todo `y`.
 
 Si `TASA_ANUAL_PRODUCTO` no tiene una fila para un `numero_anio` específico
 (ej. la aseguradora solo configuró hasta el año 3 pero la póliza es a 5 años),
@@ -1339,8 +1406,8 @@ Mismo alcance que el Resumen de la aseguradora (regla 15: canal dueño del
 producto y productos activos validados).
 
 - **Pólizas emitidas:** filtra por `POLIZA.fecha_emision` (por defecto, el año
-  en curso), estado de la póliza y texto (cliente, cédula/RUC, placa, número de
-  póliza). El detalle muestra condiciones (coberturas y deducibles congelados
+  en curso), estado de la póliza y texto (cliente, cédula/RUC, placa, IMEI, número
+  de póliza). El detalle muestra condiciones (coberturas y deducibles congelados
   en la cotización) y las cuotas con sus pagos `REGISTRADO`; el Excel trae una
   hoja de pólizas con sus condiciones y otra con cuotas y pagos.
 - **Vencimientos:** pólizas **no canceladas** (`VIGENTE` o `VENCIDA`) cuyo
@@ -1467,3 +1534,8 @@ El índice mensual dentro de cada año comienza en cero, de modo que el mes 1
 conserva el valor asegurado inicial y el mes 13 conserva el valor resultante al
 cierre del primer año. Los importes se guardan con la precisión definida en el
 esquema y solo se redondean a dos decimales para presentación.
+
+En Asistencia Celular `tasa_anual / 12 = tasa_mensual`, por lo que
+`prima_neta_mes = valor_asegurado_mes * tasa_mensual`. Referencia: celular de
+$800, 1 año, sin depreciación y con los cargos por defecto → cuota **$5,17**
+(0,48 %) y **$8,04** (0,78 %).

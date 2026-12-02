@@ -9,12 +9,12 @@ import {
   InspeccionNotFoundError,
 } from "@/lib/inspeccion/data";
 import { deleteInspeccion, startOrUpdateInspeccion } from "@/lib/inspeccion/service";
-import { CARROCERIAS } from "@/lib/inspeccion/slots";
+import { CARROCERIAS, isCarroceriaFor } from "@/lib/inspeccion/slots";
 import type { InspeccionActionState } from "@/lib/inspeccion/types";
 
 const schema = z.object({
   cotizacionId: z.string().uuid(),
-  carroceria: z.enum(CARROCERIAS as unknown as [string, ...string[]]),
+  carroceria: z.enum(["CELULAR", ...CARROCERIAS]),
 });
 
 function revalidateAll(cotizacionId: string) {
@@ -36,9 +36,12 @@ async function applyCarroceria(formData: FormData): Promise<InspeccionActionStat
 
   try {
     const ownership = await assertQuoteOwnership(session, parsed.data.cotizacionId);
+    if (!isCarroceriaFor(ownership.kind, parsed.data.carroceria)) {
+      return { status: "error", message: "Las tomas no corresponden al bien de esta cotización." };
+    }
     await startOrUpdateInspeccion({
       cotizacionId: parsed.data.cotizacionId,
-      carroceria: parsed.data.carroceria as (typeof CARROCERIAS)[number],
+      carroceria: parsed.data.carroceria,
       origen: ownership.origen,
       actorUserId: session.actorType === "USUARIO" ? session.actorId : null,
     });

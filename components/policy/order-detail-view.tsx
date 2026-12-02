@@ -1,13 +1,16 @@
 import Link from "next/link";
-import { ArrowLeft, Ban, Building2, CalendarRange, Car, CircleDollarSign, FileText, History, Mail, MessageCircle, Scale, ShieldCheck, UserRound, type LucideIcon } from "lucide-react";
+import { ArrowLeft, Ban, Building2, CalendarRange, Car, CircleDollarSign, FileText, History, Mail, MessageCircle, Scale, ShieldCheck, Smartphone, UserRound, type LucideIcon } from "lucide-react";
 import { StatusPill } from "@/components/channel/order-status-pill";
+import { BranchPill } from "@/components/policy/branch-pill";
 import type { OrderDetailData } from "@/lib/policies/order-detail";
+import { monthlyRateLabel } from "@/lib/quotes/branch";
 
 /** Detalle de una Orden de Emisión / póliza. Plantilla común del canal y de la aseguradora. */
 export function OrderDetailView({ data, eyebrow, backHref, backLabel, actions, showDeductibles = false, showSends = true }: {
   data: OrderDetailData; eyebrow: string; backHref: string; backLabel: string; actions?: React.ReactNode; showDeductibles?: boolean; showSends?: boolean;
 }) {
   const { order: o, coverages, deductibles, schedule, installments: cobranza, sends, leveling } = data;
+  const phone = o.tipo_bien === "CELULAR";
   const total = schedule.reduce((t, r) => t + Number(r.cuota_fija), 0);
   const paid = cobranza.filter((c) => c.estado === "PAGADO");
   const overdue = cobranza.filter((c) => c.estado === "VENCIDO");
@@ -23,8 +26,9 @@ export function OrderDetailView({ data, eyebrow, backHref, backLabel, actions, s
         <div className="min-w-0">
           <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-brand-text/80">{eyebrow}</p>
           <h1 className="mt-1.5 truncate text-2xl font-bold tracking-[-0.03em] sm:text-3xl">{o.cliente}</h1>
-          <p className="mt-1 text-sm text-ink-muted">{o.identificacion ?? "Sin identificación"} · {o.marca} {o.modelo}{o.placa ? ` · ${o.placa.toUpperCase()}` : ""}</p>
+          <p className="mt-1 text-sm text-ink-muted">{o.identificacion ?? "Sin identificación"} · {o.marca} {o.modelo}{o.imei ? ` · IMEI ${o.imei}` : o.placa ? ` · ${o.placa.toUpperCase()}` : ""}</p>
           <div className="mt-3 flex flex-wrap items-center gap-2">
+            <BranchPill kind={o.tipo_bien} />
             <StatusPill status={o.estado} policy={o.poliza_numero} policyStatus={o.poliza_estado} />
             <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-muted px-2.5 py-0.5 text-[11px] text-ink-muted"><FileText className="size-3 text-brand-text" />{o.cert_numero ? `Certificado ${o.cert_numero}` : "Sin certificado"}</span>
           </div>
@@ -53,20 +57,25 @@ export function OrderDetailView({ data, eyebrow, backHref, backLabel, actions, s
           ["Nombre o razón social", o.cliente], ["Cédula / RUC", o.identificacion], ["Correo", o.email], ["Teléfono", o.telefono],
           ["Ciudad", o.ciudad], ["Dirección", o.direccion], ["Fecha de nacimiento", day(o.fecha_nacimiento)], ["Género", nice(o.genero)], ["Estado civil", nice(o.estado_civil)],
         ]} />
-        <Card icon={Car} title="Vehículo" rows={[
+        {phone ? <Card icon={Smartphone} title="Equipo" rows={[
+          ["Marca", o.marca], ["Modelo", o.modelo], ["IMEI", o.imei], ["Color", nice(o.color)], ["Estado", nice(o.estado_vh)],
+          ["Valor asegurado", money(o.valor_asegurado)],
+        ]} /> : <Card icon={Car} title="Vehículo" rows={[
           ["Marca", o.marca], ["Modelo", o.modelo], ["Año", o.anio ? String(o.anio) : null], ["Color", nice(o.color)],
           ["Placa", o.placa ? o.placa.toUpperCase() : "Sin placa"], ["Tipo de vehículo", o.tipo_vehiculo], ["Uso", nice(o.uso)], ["Estado", nice(o.estado_vh)],
           ["Valor asegurado", money(o.valor_asegurado)],
-        ]} />
+        ]} />}
         <Card icon={Building2} title="Producto" rows={[
           ["Producto", o.producto], ["Aseguradora", o.aseguradora], ["Canal", nice(o.canal)], ["Agente", o.agente],
           ["Registrada el", dateTime(o.creado_en)], ...(o.poliza_numero ? [["Póliza", `${o.poliza_numero} · ${nice(o.poliza_estado)}`], ["Emitida el", day(o.poliza_emision)],
             ...(o.poliza_cancelacion ? [["Cancelada desde", `${day(o.poliza_cancelacion)}${o.cancel_cuota_desde ? ` (cuota ${o.cancel_cuota_desde})` : ""}`]] : [])] as [string, string | null][] : []),
         ]} />
-        <Card icon={CalendarRange} title="Vigencia y riesgo" rows={[
+        <Card icon={CalendarRange} title={phone ? "Vigencia y tasa" : "Vigencia y riesgo"} rows={[
           ["Inicio de vigencia", day(o.poliza_inicio ?? o.inicio)], ["Fin de vigencia", day(o.poliza_fin ?? o.fin)],
           ["Plazo", `${o.anios_vigencia} ${o.anios_vigencia === 1 ? "año" : "años"}${o.total_dias ? ` · ${o.total_dias} días` : ""}`],
-          ["Nivel de riesgo", o.nivel_riesgo === 1 ? "Alto" : o.nivel_riesgo === 2 ? "Moderado" : "Bajo"], ["Tasa promedio", `${(Number(o.tasa_promedio) * 100).toFixed(2)} %`],
+          ...(phone
+            ? [["Tasa mensual", monthlyRateLabel(o.tasa_promedio)]]
+            : [["Nivel de riesgo", riskLabel(o.nivel_riesgo)], ["Tasa promedio", `${(Number(o.tasa_promedio) * 100).toFixed(2)} %`]]) as [string, string][],
         ]} />
       </div>
 
@@ -76,8 +85,8 @@ export function OrderDetailView({ data, eyebrow, backHref, backLabel, actions, s
         <ul className="mt-4 divide-y divide-line rounded-2xl border border-line">
           {coverages.map((c) => (
             <li key={c.name} className="flex items-center justify-between gap-4 px-4 py-3 text-sm">
-              <span className="flex items-center gap-2.5"><span className="size-1.5 rounded-full bg-brand" />{c.name}</span>
-              <span className="font-bold">{coverageValue(c.value)}</span>
+              <span className="flex items-center gap-2.5"><span className="size-1.5 shrink-0 rounded-full bg-brand" />{c.name}</span>
+              {phone ? <span className="max-w-[60%] text-right text-ink-muted">{c.condition ?? "Incluida"}</span> : <span className="font-bold">{coverageValue(c.value)}</span>}
             </li>
           ))}
           {!coverages.length && <li className="px-4 py-3 text-sm text-ink-subtle">Sin coberturas registradas.</li>}
@@ -253,6 +262,9 @@ function dateTime(v: string) {
 }
 function money(v: number | string) {
   return new Intl.NumberFormat("es-EC", { style: "currency", currency: "USD" }).format(Number(v));
+}
+function riskLabel(level: number | null) {
+  return level === 1 ? "Alto" : level === 2 ? "Moderado" : level === 3 ? "Bajo" : "—";
 }
 function coverageValue(v: string | null) {
   if (v === null) return "Incluida";

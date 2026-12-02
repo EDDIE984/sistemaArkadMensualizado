@@ -1,18 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Ban, CalendarX2, Car, CheckCircle2, ChevronRight, FileSpreadsheet, Hash, Package, RectangleHorizontal, Search, SearchCheck, X } from "lucide-react";
+import { Ban, CalendarX2, CheckCircle2, ChevronRight, FileSpreadsheet, Hash, Package, Search, SearchCheck, X } from "lucide-react";
 import { AdminPage } from "@/components/admin/admin-ui";
 import { ActionTip, iconActionClass } from "@/components/channel/action-tip";
-import { Meta } from "@/components/channel/order-meta";
+import { AssetMeta, Meta } from "@/components/channel/order-meta";
 import { RegisterCancellationButton } from "@/components/channel/register-cancellation-button";
+import { BranchPill } from "@/components/policy/branch-pill";
 import { requireChannelUser } from "@/lib/auth/session";
 import { getDbPool } from "@/lib/db/pool";
+import type { AssetKind } from "@/lib/quotes/branch";
 
 export const metadata: Metadata = { title: "Cancelaciones del canal | Kuantiq", robots: { index: false, follow: false } };
 
 type Row = {
   id: string; cotizacion_id: string; numero_poliza: string; cliente: string; identificacion: string | null;
-  marca: string | null; modelo: string | null; placa: string | null; producto: string;
+  tipo_bien: AssetKind; marca: string | null; modelo: string | null; placa: string | null; imei: string | null; producto: string;
   fecha_emision: string; mes_cancelacion: string; cuota_desde: number; cuotas_canceladas: number; total_cuotas: number; valor: string;
   motivo: string | null; origen: "INDIVIDUAL" | "EXCEL"; creado_en: string; usuario: string | null;
   tipo: "NORMAL" | "PERDIDA_TOTAL"; fecha_siniestro: string | null; numero_reclamo: string | null;
@@ -29,7 +31,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
 
   const { rows } = await getDbPool().query<Row>(
     `select cp.id, c.id as cotizacion_id, po.numero_poliza, cl.nombre_razon_social as cliente, cl.identificacion,
-            v.marca, v.modelo, v.placa, p.nombre as producto, po.fecha_emision::text, cp.mes_cancelacion::text,
+            coalesce(v.tipo_bien, 'VEHICULO') as tipo_bien, v.marca, v.modelo, v.placa, v.imei, p.nombre as producto, po.fecha_emision::text, cp.mes_cancelacion::text,
             cp.cuota_desde, cp.cuotas_canceladas, (select count(*)::int from tabla_cobranza t where t.poliza_id = po.id) as total_cuotas,
             (select coalesce(sum(t.monto), 0)::text from tabla_cobranza t where t.poliza_id = po.id and t.numero_cuota >= cp.cuota_desde) as valor,
             cp.motivo, cp.origen, cp.creado_en::text, u.nombre as usuario,
@@ -43,7 +45,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
      left join usuario u on u.id = cp.usuario_id
      where cp.canal_id = $1
        and ($2::text is null or cl.nombre_razon_social ilike $2 or cl.identificacion ilike $2 or po.numero_poliza ilike $2
-            or p.nombre ilike $2 or ($3::text is not null and regexp_replace(coalesce(v.placa, ''), '[^A-Za-z0-9]', '', 'g') ilike $3))
+            or p.nombre ilike $2 or ($3::text is not null and regexp_replace(coalesce(v.placa, ''), '[^A-Za-z0-9]', '', 'g') ilike $3)
+            or ($3::text is not null and v.imei ilike $3))
      order by cp.creado_en desc
      limit ${LIMIT}`,
     [s.channelId, term ? `%${term}%` : null, plate ? `%${plate}%` : null],
@@ -65,8 +68,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
 
       <form className="mt-7 flex flex-col gap-3 sm:flex-row">
         <label className="min-w-0 flex-1">
-          <span className="sr-only">Buscar por cliente, cédula, placa, póliza o producto</span>
-          <input name="q" defaultValue={term} placeholder="Buscar por cliente, cédula, placa, póliza o producto" className="min-h-12 w-full rounded-xl border border-line bg-white px-4 text-sm text-ink outline-none focus:border-brand/60" />
+          <span className="sr-only">Buscar por cliente, cédula, placa, IMEI, póliza o producto</span>
+          <input name="q" defaultValue={term} placeholder="Buscar por cliente, cédula, placa, IMEI, póliza o producto" className="min-h-12 w-full rounded-xl border border-line bg-white px-4 text-sm text-ink outline-none focus:border-brand/60" />
         </label>
         <button className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-ink px-5 text-sm font-bold text-white">
           <Search className="size-4" />Buscar
@@ -102,6 +105,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
                       <p className="text-xs text-ink-subtle">{r.identificacion ?? "Sin identificación"}</p>
                     </div>
                     <div className="flex flex-wrap items-center gap-2">
+                      <BranchPill kind={r.tipo_bien} />
                       {r.tipo === "PERDIDA_TOTAL" && <span className="rounded-full border border-ink/20 bg-ink px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">Pérdida total · siniestro {day(r.fecha_siniestro!)}{r.numero_reclamo ? ` · reclamo ${r.numero_reclamo}` : ""}</span>}
                       <span className="rounded-full border border-red-200 bg-red-50 px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-red-700">Cancelada desde cuota {r.cuota_desde}</span>
                       <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-muted px-2.5 py-0.5 text-[11px] text-ink-muted">
@@ -112,8 +116,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
                   </div>
                   <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 min-[480px]:grid-cols-2 md:flex md:flex-wrap md:gap-x-8 md:gap-y-4">
                     <Meta icon={Hash} label="Póliza" value={r.numero_poliza} />
-                    <Meta icon={Car} label="Vehículo" value={[r.marca, r.modelo].filter(Boolean).join(" ") || "—"} />
-                    <Meta icon={RectangleHorizontal} label="Placa" value={r.placa ? r.placa.toUpperCase() : "Sin placa"} mono={Boolean(r.placa)} />
+                    <AssetMeta kind={r.tipo_bien} name={[r.marca, r.modelo].filter(Boolean).join(" ")} plate={r.placa} imei={r.imei} />
                     <Meta icon={Package} label="Producto" value={r.producto} />
                   </dl>
                   {r.motivo && <p className="mt-3 text-xs text-ink-muted"><span className="font-semibold text-ink">Motivo:</span> {r.motivo}</p>}

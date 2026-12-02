@@ -49,7 +49,7 @@ export function DeleteOrderButton({ quoteId, client, vehicle, amount }: Props) {
 
           <dl className="mt-5 grid gap-3 rounded-2xl border border-line bg-surface-muted p-4 text-sm">
             <div className="flex justify-between gap-4"><dt className="text-ink-subtle">Cliente</dt><dd className="text-right font-semibold">{client}</dd></div>
-            <div className="flex justify-between gap-4"><dt className="text-ink-subtle">Vehículo</dt><dd className="text-right font-semibold">{vehicle}</dd></div>
+            <div className="flex justify-between gap-4"><dt className="shrink-0 text-ink-subtle">Bien asegurado</dt><dd className="text-right font-semibold">{vehicle}</dd></div>
             <div className="flex justify-between gap-4"><dt className="text-ink-subtle">Cuota mensual</dt><dd className="text-right font-semibold">{amount}</dd></div>
           </dl>
 

@@ -109,6 +109,41 @@ function DoorPanel({ className }: Props) {
   );
 }
 
+function Phone({ className, view }: Props & { view: "front" | "back" | "side" | "port" | "imei" }) {
+  if (view === "side") {
+    return (
+      <Frame className={className}>
+        <rect x="90" y="10" width="20" height="100" rx="8" />
+        <path d="M112 34 v12 M112 54 v18" />
+      </Frame>
+    );
+  }
+  if (view === "port") {
+    return (
+      <Frame className={className}>
+        <rect x="46" y="46" width="108" height="28" rx="12" />
+        <rect x="86" y="55" width="28" height="10" rx="5" />
+        <path d="M60 60 h12 M128 60 h12" />
+      </Frame>
+    );
+  }
+  return (
+    <Frame className={className}>
+      <rect x="70" y="8" width="60" height="104" rx="10" />
+      {view === "back" ? (
+        <>
+          <rect x="76" y="16" width="26" height="26" rx="6" />
+          <circle cx="84" cy="24" r="3.5" />
+          <circle cx="94" cy="34" r="3.5" />
+        </>
+      ) : (
+        <path d="M93 16 h14" />
+      )}
+      {view === "imei" && <path d="M80 52 h40 M80 62 h40 M80 72 h26" />}
+    </Frame>
+  );
+}
+
 export function Silhouette({ slot, className }: { slot: SlotCode; className?: string }) {
   switch (slot) {
     case "FRENTE":
@@ -129,6 +164,17 @@ export function Silhouette({ slot, className }: { slot: SlotCode; className?: st
     case "PUERTA_INT_TRASERA_IZQ":
     case "PUERTA_INT_TRASERA_DER":
       return <DoorPanel className={className} />;
+    case "CEL_FRENTE":
+      return <Phone className={className} view="front" />;
+    case "CEL_ATRAS":
+      return <Phone className={className} view="back" />;
+    case "CEL_LATERAL_IZQUIERDO":
+    case "CEL_LATERAL_DERECHO":
+      return <Phone className={className} view="side" />;
+    case "CEL_PUERTO_CARGA":
+      return <Phone className={className} view="port" />;
+    case "CEL_IMEI":
+      return <Phone className={className} view="imei" />;
     default:
       return <Side className={className} />;
   }

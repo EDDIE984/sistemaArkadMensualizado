@@ -16,7 +16,7 @@ export const metadata: Metadata = { title: "Pagos | Kuantiq", robots: { index: f
 const PAGE_SIZE = 50;
 const label = "text-[10px] font-bold uppercase tracking-wider text-ink-subtle";
 const control = "min-h-11 min-w-0 rounded-xl border border-line bg-white px-3.5 text-sm text-ink outline-none focus:border-brand/60 [color-scheme:light]";
-type Params = { canal?: string | string[]; productos?: string | string[]; desde?: string | string[]; hasta?: string | string[]; conciliacion?: string | string[]; metodo?: string | string[]; page?: string | string[] };
+type Params = { ramo?: string | string[]; canal?: string | string[]; productos?: string | string[]; desde?: string | string[]; hasta?: string | string[]; conciliacion?: string | string[]; metodo?: string | string[]; page?: string | string[] };
 const one = (value: string | string[] | undefined) => (typeof value === "string" ? value : undefined);
 
 export default async function Page({ searchParams }: { searchParams: Promise<Params> }) {
@@ -25,20 +25,20 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
   const today = dateOnly(new Date());
   const first = `${today.slice(0, 7)}-01`;
   const last = new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)), 0)).toISOString().slice(0, 10);
-  const scopeData = await resolveInsurerSummaryScope(session.insurerId!, { canal: params.canal, productos: params.productos });
+  const scopeData = await resolveInsurerSummaryScope(session.insurerId!, { ramo: params.ramo, canal: params.canal, productos: params.productos });
   const parsed = insurerPaymentFiltersSchema.safeParse({
     from: one(params.desde) ?? first, to: one(params.hasta) ?? last,
-    channel: scopeData.selectedChannelId, products: scopeData.selectedProductIds,
+    branch: scopeData.selectedBranch, channel: scopeData.selectedChannelId, products: scopeData.selectedProductIds,
     reconciliation: one(params.conciliacion) ?? "TODOS", method: one(params.metodo) ?? "TODOS",
   });
   const filters: InsurerPaymentFilters = parsed.success ? parsed.data
-    : { from: first, to: last, channel: scopeData.selectedChannelId, products: scopeData.selectedProductIds, reconciliation: "TODOS", method: "TODOS" };
+    : { from: first, to: last, branch: scopeData.selectedBranch, channel: scopeData.selectedChannelId, products: scopeData.selectedProductIds, reconciliation: "TODOS", method: "TODOS" };
   const { summary, rows, page } = await getInsurerPayments({ ...scopeData.scope, insurerId: session.insurerId! }, filters, Number(one(params.page)) || 1, PAGE_SIZE);
   const pages = Math.max(1, Math.ceil(summary.total / PAGE_SIZE));
 
   return <AdminPage eyebrow="Cobranzas de los canales" title="Pagos" description="Pagos de cuotas que registraron tus canales. Concílialos cuando confirmes que recibiste el dinero y expórtalos a Excel.">
     <section className="glass-panel mt-7 p-4 sm:p-5">
-      <SummaryScopeFilter key={`${filters.channel ?? "all"}-${filters.products.join("-")}`} basePath="/aseguradora/pagos" channels={scopeData.channels} products={scopeData.products} selectedChannelId={filters.channel} selectedProductIds={filters.products} preserve={{}}>
+      <SummaryScopeFilter key={`${filters.branch ?? "all"}-${filters.channel ?? "all"}-${filters.products.join("-")}`} basePath="/aseguradora/pagos" channels={scopeData.channels} products={scopeData.products} branches={scopeData.branches} selectedBranch={scopeData.selectedBranch} selectedChannelId={filters.channel} selectedProductIds={filters.products} preserve={{}}>
         <label className="grid gap-1.5"><span className={label}>Pago desde</span><input type="date" name="desde" defaultValue={filters.from} required className={control} /></label>
         <label className="grid gap-1.5"><span className={label}>Pago hasta</span><input type="date" name="hasta" defaultValue={filters.to} required className={control} /></label>
         <label className="grid gap-1.5"><span className={label}>Conciliación</span><select name="conciliacion" defaultValue={filters.reconciliation} className={control}>{RECONCILIATION_OPTIONS.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label>

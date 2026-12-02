@@ -32,7 +32,7 @@ async function main() {
   assert.ok(user, "Falta el usuario aseguradorademo@kuantix.com");
   actor = { insurerId: user.aseguradora_id, userId: user.id };
   const insurerId = user.aseguradora_id;
-  const filters: InsurerPaymentFilters = { from: "2000-01-01", to: "2999-12-31", channel: null, products: [], reconciliation: "TODOS", method: "TODOS" };
+  const filters: InsurerPaymentFilters = { from: "2000-01-01", to: "2999-12-31", branch: null, channel: null, products: [], reconciliation: "TODOS", method: "TODOS" };
   const scope = { insurerId, channelId: null, productIds: [] as string[] };
 
   const all = await getAllInsurerPayments(scope, filters);

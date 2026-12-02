@@ -1,6 +1,7 @@
 import "server-only";
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { BRANCHES, type Branch } from "@/lib/quotes/branch";
 import type { QuoteFormData } from "@/lib/quotes/types";
 
 export async function getQuoteFormData(clientId: string, scope?: { insurerId: string; channelId: string }): Promise<QuoteFormData> {
@@ -13,13 +14,13 @@ export async function getQuoteFormData(clientId: string, scope?: { insurerId: st
       tipo_vehiculo(id,descripcion),
       riesgo_modelo(marca,modelo),
       riesgo_color(color),
-      producto_cobertura(id,valor_o_porcentaje,activo,cobertura_base(nombre,descripcion_generica,activo))
+      producto_cobertura(id,valor_o_porcentaje,condicion,orden,activo,cobertura_base(nombre,descripcion_generica,activo))
     `)
     .eq("activo", true)
     .eq("canal.activo", true)
     .eq("aseguradora.activo", true)
     .eq("aseguradora_ramo.activo", true)
-    .eq("aseguradora_ramo.ramo_base.nombre", "VEHICULO");
+    .in("aseguradora_ramo.ramo_base.nombre", [...BRANCHES]);
   productQuery = scope
     ? productQuery.eq("aseguradora_id", scope.insurerId).eq("canal_id", scope.channelId)
     : productQuery.eq("canal.nombre", "INDIVIDUAL");
@@ -28,7 +29,7 @@ export async function getQuoteFormData(clientId: string, scope?: { insurerId: st
 
   const { data: vehicles, error: vehicleError } = await db
     .from("vehiculo")
-    .select("id,tipo_vehiculo_id,marca,modelo,anio,color,valor_asegurado,estado_vh,uso,placa")
+    .select("id,tipo_vehiculo_id,marca,modelo,anio,color,valor_asegurado,estado_vh,uso,placa,tipo_bien,imei")
     .eq("cliente_id", clientId)
     .order("marca");
   if (vehicleError) throw vehicleError;
@@ -36,21 +37,28 @@ export async function getQuoteFormData(clientId: string, scope?: { insurerId: st
   return {
     products: (products || []).map((product) => {
       const insurer = Array.isArray(product.aseguradora) ? product.aseguradora[0] : product.aseguradora;
+      const branchLink = Array.isArray(product.aseguradora_ramo) ? product.aseguradora_ramo[0] : product.aseguradora_ramo;
+      const branchBase = Array.isArray(branchLink?.ramo_base) ? branchLink.ramo_base[0] : branchLink?.ramo_base;
+      const branch = (branchBase?.nombre ?? "VEHICULO") as Branch;
+      const isPhone = branch === "ASISTENCIA_CELULAR";
       return {
         id: product.id,
+        branch,
         name: product.nombre,
         insurerName: insurer?.nombre_comercial || "Aseguradora",
         vehicleTypes: (product.tipo_vehiculo || []).map((item) => ({ id: item.id, description: item.descripcion })),
         models: (product.riesgo_modelo || []).map((item) => ({ brand: item.marca, model: item.modelo })),
         colors: (product.riesgo_color || []).map((item) => item.color).sort(),
         coverages: (product.producto_cobertura || [])
-          .filter((item) => item.activo && item.cobertura_base)
-          .map((item) => {
-            const coverage = Array.isArray(item.cobertura_base) ? item.cobertura_base[0] : item.cobertura_base;
+          .map((item) => ({ ...item, base: Array.isArray(item.cobertura_base) ? item.cobertura_base[0] : item.cobertura_base }))
+          // Celulares: el paquete cerrado son las coberturas activas en el producto y en el catálogo.
+          .filter((item) => item.activo && item.base && (!isPhone || item.base.activo))
+          .sort((a, b) => a.orden - b.orden)
+          .map(({ base: coverage, ...item }) => {
             return {
               id: item.id,
               name: coverage?.nombre || "Cobertura",
-              description: coverage?.descripcion_generica || null,
+              description: item.condicion || coverage?.descripcion_generica || null,
               value: item.valor_o_porcentaje === null ? null : Number(item.valor_o_porcentaje),
             };
           }),
@@ -58,6 +66,7 @@ export async function getQuoteFormData(clientId: string, scope?: { insurerId: st
     }),
     vehicles: (vehicles || []).map((vehicle) => ({
       id: vehicle.id,
+      kind: vehicle.tipo_bien,
       typeId: vehicle.tipo_vehiculo_id,
       brand: vehicle.marca,
       model: vehicle.modelo,
@@ -67,6 +76,7 @@ export async function getQuoteFormData(clientId: string, scope?: { insurerId: st
       status: vehicle.estado_vh,
       use: vehicle.uso,
       plate: vehicle.placa,
+      imei: vehicle.imei,
     })),
   };
 }

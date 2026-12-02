@@ -1,17 +1,33 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { AdminPage, AdminPanel } from "@/components/admin/admin-ui";
-import { AnnualRateForm, DepreciationForm, MonthlyParametersForm, RiskModelForm, RiskParameterForm, RiskRateForm, VehicleTypeForm } from "@/components/insurer/maintenance-forms";
+import { AnnualRateForm, DepreciationForm, MonthlyParametersForm, ProductCoveragesForm, ProductRateForm, RiskModelForm, RiskParameterForm, RiskRateForm, VehicleTypeForm } from "@/components/insurer/maintenance-forms";
 import { requireInsurerAdmin } from "@/lib/auth/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const metadata:Metadata={title:"Parametrización de producto | Kuantiq",robots:{index:false,follow:false}};
 const depreciationTypes=["NUEVO_1ER_ANIO","NUEVO_DESDE_2DO","USADO_1ER_ANIO","USADO_DESDE_2DO"];
-const sectionLinks=[["#tasas","Tasas e impuestos"],["#depreciacion","Años y depreciación"],["#riesgos","Factores de riesgo"],["#tarifas","Matriz tarifaria"]] as const;
+const sectionLinks=[["#tasas","Tasas e impuestos"],["#depreciacion","Años y depreciación"],["#riesgos","Factores de riesgo"],["#tarifas","Matriz tarifaria"],["#coberturas","Coberturas"]] as const;
 
 export default async function ProductConfiguration({params}:{params:Promise<{id:string}>}) {
   const {id}=await params; const session=await requireInsurerAdmin(); const db=createAdminClient();
-  const {data:product}=await db.from("producto").select("id,nombre").eq("id",id).eq("aseguradora_id",session.insurerId!).maybeSingle(); if(!product)notFound();
+  const {data:product}=await db.from("producto").select("id,nombre,tasa_mensual,aseguradora_ramo(ramo_base(id,nombre))").eq("id",id).eq("aseguradora_id",session.insurerId!).maybeSingle(); if(!product)notFound();
+  const link=Array.isArray(product.aseguradora_ramo)?product.aseguradora_ramo[0]:product.aseguradora_ramo; const base=Array.isArray(link?.ramo_base)?link.ramo_base[0]:link?.ramo_base;
+  const coverages=await productCoverages(id,base?.id??null);
+  if(base?.nombre==="ASISTENCIA_CELULAR"){
+    const [monthly,depreciation]=await Promise.all([db.from("parametro_modelo_mensual").select("super_bancos_pct,seguro_campesino_pct,derechos_emision_valor,iva_pct").eq("producto_id",id).maybeSingle(),db.from("tabla_depreciacion").select("tipo,porcentaje").eq("producto_id",id)]);
+    const depMap=new Map((depreciation.data||[]).map(x=>[x.tipo,x.porcentaje]));
+    const missing=[product.tasa_mensual==null&&"la tasa mensual",!monthly.data&&"los impuestos y cargos",depreciationTypes.some(type=>!depMap.has(type))&&"la depreciación",!coverages.some(x=>x.active)&&"las coberturas"].filter(Boolean);
+    return <AdminPage eyebrow="Asistencia Celular" title={`Configuración · ${product.nombre}`} description="Este ramo usa una sola tasa por producto. Las coberturas son un paquete cerrado: cada orden las incluye todas.">
+      <div className="mt-7 grid gap-4">
+        {missing.length>0&&<p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">Para poder cotizar falta configurar {missing.join(", ")}.</p>}
+        <AdminPanel title="Tasa del producto" description="Porcentaje mensual sobre el valor asegurado; rige todos los años de vigencia" open><ProductRateForm productId={id} rate={product.tasa_mensual}/></AdminPanel>
+        <AdminPanel title="Impuestos y cargos mensuales" description="Superintendencia de Bancos, Seguro Campesino, emisión e IVA" open><MonthlyParametersForm productId={id} item={monthly.data||undefined}/></AdminPanel>
+        <AdminPanel title="Depreciación anual" description="Porcentaje según estado del equipo y período de vigencia (0.10 equivale a 10%)" open><div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">{depreciationTypes.map(type=><div key={type} className="rounded-2xl border border-line bg-surface-muted p-4"><DepreciationForm productId={id} type={type} percentage={depMap.get(type)}/></div>)}</div></AdminPanel>
+        <AdminPanel title={`Coberturas (${coverages.filter(x=>x.active).length})`} description="Marca las que incluye el producto, con su condición y orden en el certificado. Condición vacía = la del catálogo" open><ProductCoveragesForm productId={id} items={coverages} phone/></AdminPanel>
+      </div>
+    </AdminPage>;
+  }
   const [types,models,rates,monthly,annual,depreciation,cities,citiesCatalog,genders,uses,amounts,colors,civil,ages,tariffs,losses]=await Promise.all([
     db.from("tipo_vehiculo").select("id,descripcion").eq("producto_id",id).order("descripcion"), db.from("riesgo_modelo").select("id,marca,modelo,nivel_riesgo,justificacion").eq("producto_id",id).order("marca").order("modelo"), db.from("tasa_por_nivel_riesgo").select("id,nivel_riesgo,tasa").eq("producto_id",id).order("nivel_riesgo"), db.from("parametro_modelo_mensual").select("super_bancos_pct,seguro_campesino_pct,derechos_emision_valor,iva_pct").eq("producto_id",id).maybeSingle(), db.from("tasa_anual_producto").select("numero_anio,tasa").eq("producto_id",id).order("numero_anio"), db.from("tabla_depreciacion").select("tipo,porcentaje").eq("producto_id",id), db.from("riesgo_ciudad").select("id,nivel_riesgo,ciudad(nombre)").eq("producto_id",id).order("nivel_riesgo"), db.from("ciudad").select("id,nombre").order("nombre"), db.from("riesgo_genero").select("id,genero,porcentaje_participacion,nivel_riesgo").eq("producto_id",id).order("genero"), db.from("riesgo_uso").select("id,uso,nivel_riesgo").eq("producto_id",id).order("uso"), db.from("riesgo_monto_asegurado").select("id,monto_desde,monto_hasta,nivel_riesgo").eq("producto_id",id).order("monto_desde"), db.from("riesgo_color").select("id,color,nivel_riesgo").eq("producto_id",id).order("color"), db.from("riesgo_estado_civil").select("id,estado_civil,nivel_riesgo").eq("producto_id",id).order("estado_civil"), db.from("riesgo_edad").select("id,edad_desde,edad_hasta,nivel_riesgo").eq("producto_id",id).order("edad_desde"), db.from("tarifa_base").select("id,tiempo_credito,riesgo_marca,riesgo_ciudad,riesgo_genero,riesgo_uso,depreciacion,tasa,tipo_vehiculo(descripcion)").eq("producto_id",id).order("tiempo_credito").limit(500), db.from("tabla_perdidas").select("nivel_riesgo,perdidas_parciales,perdidas_totales").eq("producto_id",id).order("nivel_riesgo")
   ]);
@@ -45,8 +61,20 @@ export default async function ProductConfiguration({params}:{params:Promise<{id:
         </AdminPanel>
         <AdminPanel title={`Deducibles por pérdidas (${losses.data?.length||0})`} description="Condiciones de pérdidas parciales y totales según nivel"><DataTable headers={["Nivel","Pérdidas parciales","Pérdidas totales"]} rows={(losses.data||[]).map(x=>[levelName(x.nivel_riesgo),x.perdidas_parciales,x.perdidas_totales])}/></AdminPanel>
       </section>
+      <section id="coberturas" className="scroll-mt-4"><AdminPanel title={`Coberturas (${coverages.filter(x=>x.active).length})`} description="Marca las que ofrece el producto, con su valor y su orden. Hasta 100 se muestra como porcentaje"><ProductCoveragesForm productId={id} items={coverages} phone={false}/></AdminPanel></section>
     </div>
   </AdminPage>;
+}
+
+/** Catálogo del ramo con lo que el producto ya tiene configurado. */
+async function productCoverages(productId:string,branchId:string|null){
+  const db=createAdminClient();
+  const [{data:catalog},{data:current}]=await Promise.all([
+    db.from("cobertura_base").select("id,nombre,descripcion_generica,orden,ramo_base_id").eq("activo",true).order("orden").order("nombre"),
+    db.from("producto_cobertura").select("cobertura_base_id,valor_o_porcentaje,condicion,orden,activo").eq("producto_id",productId),
+  ]);
+  const configured=new Map((current||[]).map(x=>[x.cobertura_base_id,x]));
+  return (catalog||[]).filter(x=>configured.get(x.id)?.activo||!x.ramo_base_id||x.ramo_base_id===branchId).map(x=>{const own=configured.get(x.id);return{id:x.id,name:x.nombre,defaultCondition:x.descripcion_generica,condition:own?.condicion??null,value:own?.valor_o_porcentaje==null?null:Number(own.valor_o_porcentaje),order:own?.orden??x.orden,active:Boolean(own?.activo)};}).sort((a,b)=>a.order-b.order);
 }
 
 function DataTable({headers,rows,compact=false}:{headers:string[];rows:string[][];compact?:boolean}){return <div className="mt-5 min-w-0 max-w-full overflow-hidden rounded-2xl border border-line"><div className="grid gap-0 divide-y divide-line md:hidden">{rows.map((row,i)=><article key={i} className="grid min-w-0 gap-2 bg-surface-muted p-4">{row.map((value,j)=><div key={j} className="grid min-w-0 grid-cols-[minmax(82px,34%)_minmax(0,1fr)] gap-3 text-xs"><span className="break-words font-bold uppercase tracking-[0.06em] text-ink-subtle">{headers[j]}</span><span className="min-w-0 break-words text-right leading-5 text-ink/80">{value}</span></div>)}</article>)}{!rows.length&&<p className="p-5 text-center text-sm text-ink-subtle">Sin registros</p>}</div><table className={`hidden w-full table-fixed text-left md:table ${compact?"text-[11px]":"text-xs xl:text-sm"}`}><thead className="bg-surface-muted text-[10px] uppercase tracking-wider text-ink-subtle"><tr>{headers.map((x,i)=><th key={x} className={`break-words px-2 py-2.5 xl:px-3 ${compact&&i===0?"w-[23%]":compact&&i===1?"w-[13%]":""}`}>{x}</th>)}</tr></thead><tbody className="divide-y divide-line">{rows.map((row,i)=><tr key={i}>{row.map((x,j)=><td key={j} className="break-words px-2 py-2.5 leading-5 text-ink/80 xl:px-3">{x}</td>)}</tr>)}</tbody></table></div>}

@@ -1,5 +1,6 @@
 import type { Carroceria, SlotCode } from "@/lib/inspeccion/slots";
 import type { Severidad } from "@/lib/inspeccion/labels";
+import type { AssetKind } from "@/lib/quotes/branch";
 
 export type InspeccionActionState = {
   status: "idle" | "success" | "error";
@@ -47,7 +48,9 @@ export type AnalisisEstadoRollup = "PENDIENTE" | "EN_PROCESO" | "COMPLETADO" | "
 export type InspeccionListaItem = {
   id: string;
   cotizacionId: string;
-  placa: string | null;
+  kind: AssetKind;
+  /** Placa del vehículo o IMEI del celular. */
+  identificador: string | null;
   carroceria: Carroceria;
   miniaturaUrl: string | null;
   analisisEstado: AnalisisEstadoRollup;
@@ -98,11 +101,13 @@ export type InspeccionRevisionView = {
   revisionMotivo: string | null;
   revisorNombre: string | null;
   vehiculo: {
+    kind: AssetKind;
     marca: string;
     modelo: string;
     anio: number | null;
     color: string | null;
     placa: string | null;
+    imei: string | null;
     valorAsegurado: number;
     estadoVh: string;
     uso: string;

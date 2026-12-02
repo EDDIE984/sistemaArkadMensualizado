@@ -43,7 +43,7 @@ function Tooltip({ title, value }: { title: string; value: string }) {
   );
 }
 
-/** Columnas verticales (vehículos por mes, vencimientos por mes). */
+/** Columnas verticales (pólizas por mes, vencimientos por mes). */
 export function ColumnChart({ data, format = "number", empty, ariaLabel }: { data: Point[]; format?: Format; empty: string; ariaLabel: string }) {
   const [active, setActive] = useState<number | null>(null);
   const peak = Math.max(0, ...data.map((d) => d.value));

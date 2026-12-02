@@ -6,7 +6,8 @@ import { getDbPool } from "@/lib/db/pool";
 import { createQuoteWithConnection, QuoteConfigurationError } from "@/lib/quotes/create-quote";
 import { CertificateDeliveryError, verifyEmailDomain } from "@/lib/certificates/send";
 import { deliverCertificate, prepareCertificate, removeCertificateFiles, type PreparedCertificate } from "@/lib/certificates/issue";
-import { bulkRowSchema, MARITAL_STATUSES, startDateRange, VEHICLE_STATUSES, VEHICLE_USES, type BulkRow } from "@/lib/channel/schemas";
+import { bulkRowSchema, MARITAL_STATUSES, phoneBulkRowSchema, startDateRange, VEHICLE_STATUSES, VEHICLE_USES, type BulkField, type BulkRow, type PhoneBulkRow } from "@/lib/channel/schemas";
+import { BRANCHES, kindOfBranch, normalizeImei, type AssetKind, type Branch } from "@/lib/quotes/branch";
 
 /*
  * Carga masiva de Órdenes de Emisión del canal (regla en
@@ -21,6 +22,8 @@ type Scope = { insurerId: string; channelId: string; userId: string };
 
 export type BulkCatalog = {
   product: { id: string; name: string; insurerName: string };
+  /** Bien que asegura el producto: define las columnas de la plantilla. */
+  kind: AssetKind;
   coverages: { id: string; name: string }[];
   cities: { id: string; name: string }[];
   vehicleTypes: { id: string; name: string }[];
@@ -29,10 +32,12 @@ export type BulkCatalog = {
 };
 
 /** Fila tal como se muestra/edita en la revisión: número de fila del Excel + datos crudos + errores. */
-export type BulkRowResult = { row: number; data: Record<keyof BulkRow, string>; errors: string[] };
+export type BulkRowResult = { row: number; data: Record<BulkField, string>; errors: string[] };
 
-/** Columnas de la plantilla, en orden. `key` es el campo de `BulkRow`. */
-export const BULK_COLUMNS: { key: keyof BulkRow; header: string; required: boolean; width: number; note: string }[] = [
+type BulkColumn = { key: BulkField; header: string; required: boolean; width: number; note: string };
+
+/** Columnas de la plantilla de vehículos, en orden. `key` es el campo de `BulkRow`. */
+const BULK_COLUMNS: BulkColumn[] = [
   { key: "name", header: "Nombre o razón social", required: true, width: 32, note: "Nombres y apellidos del cliente o razón social." },
   { key: "identification", header: "Cédula/RUC", required: true, width: 16, note: "10 dígitos (cédula) o 13 (RUC), sin guiones." },
   { key: "email", header: "Correo", required: true, width: 28, note: "Correo del cliente." },
@@ -55,14 +60,27 @@ export const BULK_COLUMNS: { key: keyof BulkRow; header: string; required: boole
   { key: "startDate", header: "Inicio de vigencia", required: true, width: 18, note: "Formato dd/mm/aaaa, desde hoy hasta 90 días." },
 ];
 
+/** Asistencia Celular: sin tipo, año, uso ni placa; marca, modelo y color libres; con IMEI. */
+const PHONE_COLUMNS: BulkColumn[] = BULK_COLUMNS
+  .filter((c) => !["vehicleType", "year", "use", "plate"].includes(c.key))
+  .flatMap((c): BulkColumn[] => {
+    if (c.key === "brand") return [{ ...c, note: "Marca del celular." }];
+    if (c.key === "model") return [{ ...c, note: "Modelo del celular." }, { key: "imei", header: "IMEI", required: true, width: 20, note: "15 dígitos. Se ve marcando *#06# en el celular." }];
+    return [c.key === "color" ? { ...c, note: "Color del celular." } : c];
+  });
+
+export const bulkColumns = (kind: AssetKind) => (kind === "CELULAR" ? PHONE_COLUMNS : BULK_COLUMNS);
+
 /** Catálogo del producto, garantizando que pertenece a la aseguradora y al canal del usuario. */
 export async function loadBulkCatalog(productId: string, scope: Pick<Scope, "insurerId" | "channelId">): Promise<BulkCatalog> {
   const db = getDbPool();
-  const product = await db.query<{ id: string; nombre: string; aseguradora: string; aplica_todas_ciudades: boolean }>(
-    `select p.id, p.nombre, a.nombre_comercial as aseguradora, p.aplica_todas_ciudades
+  const product = await db.query<{ id: string; nombre: string; aseguradora: string; aplica_todas_ciudades: boolean; ramo: Branch }>(
+    `select p.id, p.nombre, a.nombre_comercial as aseguradora, p.aplica_todas_ciudades, rb.nombre as ramo
      from producto p join aseguradora a on a.id = p.aseguradora_id
+     join aseguradora_ramo ar on ar.id = p.aseguradora_ramo_id
+     join ramo_base rb on rb.id = ar.ramo_base_id and rb.nombre = any($4::text[])
      where p.id = $1 and p.activo and p.aseguradora_id = $2 and p.canal_id = $3`,
-    [productId, scope.insurerId, scope.channelId],
+    [productId, scope.insurerId, scope.channelId, [...BRANCHES]],
   );
   if (product.rowCount !== 1) throw new QuoteConfigurationError("El producto no está disponible para tu canal.");
   const p = product.rows[0];
@@ -80,6 +98,7 @@ export async function loadBulkCatalog(productId: string, scope: Pick<Scope, "ins
   ]);
   return {
     product: { id: p.id, name: p.nombre, insurerName: p.aseguradora },
+    kind: kindOfBranch(p.ramo),
     coverages: coverages.rows,
     cities: cities.rows,
     vehicleTypes: types.rows,
@@ -97,6 +116,8 @@ export async function buildBulkTemplate(catalog: BulkCatalog) {
   const wb = new ExcelJS.Workbook();
   wb.creator = "Kuantiq";
   wb.created = new Date();
+  const isPhone = catalog.kind === "CELULAR";
+  const columns = bulkColumns(catalog.kind);
 
   const sheet = wb.addWorksheet("Órdenes", { views: [{ state: "frozen", ySplit: 1 }] });
   const info = wb.addWorksheet("Instrucciones");
@@ -105,7 +126,7 @@ export async function buildBulkTemplate(catalog: BulkCatalog) {
   // Catálogos: una columna por lista, referenciadas por las validaciones.
   const brands = [...new Set(catalog.models.map((m) => m.brand))];
   const modelNames = [...new Set(catalog.models.map((m) => m.model))];
-  const catalogCols: [string, string[]][] = [
+  const catalogCols: [string, string[]][] = isPhone ? [["Ciudades", catalog.cities.map((c) => c.name)]] : [
     ["Ciudades", catalog.cities.map((c) => c.name)],
     ["Tipos de vehículo", catalog.vehicleTypes.map((t) => t.name)],
     ["Marcas", brands],
@@ -127,16 +148,16 @@ export async function buildBulkTemplate(catalog: BulkCatalog) {
   };
 
   // Hoja principal.
-  sheet.columns = BULK_COLUMNS.map((c) => ({ header: c.header + (c.required ? " *" : ""), key: c.key, width: c.width }));
+  sheet.columns = columns.map((c) => ({ header: c.header + (c.required ? " *" : ""), key: c.key, width: c.width }));
   const header = sheet.getRow(1);
   header.height = 30;
   header.eachCell((cell, i) => {
-    const required = BULK_COLUMNS[i - 1].required;
+    const required = columns[i - 1].required;
     cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
     cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: required ? NAVY : "FF5B6B7F" } };
     cell.alignment = { vertical: "middle", horizontal: "center", wrapText: true };
     cell.border = { bottom: { style: "medium", color: { argb: TEAL } } };
-    cell.note = BULK_COLUMNS[i - 1].note;
+    cell.note = columns[i - 1].note;
   });
 
   const { min } = startDateRange();
@@ -151,23 +172,21 @@ export async function buildBulkTemplate(catalog: BulkCatalog) {
     gender: "HOMBRE",
     maritalStatus: "CASADO",
     address: "Av. Amazonas N24-03",
-    vehicleType: catalog.vehicleTypes[0]?.name ?? "",
-    brand: sample?.brand ?? "",
-    model: sample?.model ?? "",
-    year: new Date().getFullYear(),
-    color: catalog.colors[0] ?? "",
-    insuredValue: 25000,
+    ...(isPhone
+      ? { brand: "Samsung", model: "Galaxy S24", imei: "356789012345678", color: "Negro", insuredValue: 800 }
+      : {
+          vehicleType: catalog.vehicleTypes[0]?.name ?? "", brand: sample?.brand ?? "", model: sample?.model ?? "",
+          year: new Date().getFullYear(), color: catalog.colors[0] ?? "", insuredValue: 25000, use: "PARTICULAR", plate: "PBA1234",
+        }),
     vehicleStatus: "NUEVO",
-    use: "PARTICULAR",
-    plate: "PBA1234",
-    durationYears: 4,
+    durationYears: isPhone ? 1 : 4,
     startDate: new Date(`${min}T12:00:00`),
   });
   sheet.getRow(2).font = { italic: true, color: { argb: "FF5B6B7F" } };
 
   const lastRow = BULK_MAX_ROWS + 1;
-  const colOf = (key: keyof BulkRow) => sheet.getColumn(key).letter;
-  const listValidation = (key: keyof BulkRow, formula: string, title: string) => {
+  const colOf = (key: BulkField) => sheet.getColumn(key).letter;
+  const listValidation = (key: BulkField, formula: string, title: string) => {
     for (let r = 2; r <= lastRow; r++) {
       sheet.getCell(`${colOf(key)}${r}`).dataValidation = {
         type: "list", allowBlank: true, formulae: [formula], showErrorMessage: true,
@@ -176,19 +195,22 @@ export async function buildBulkTemplate(catalog: BulkCatalog) {
     }
   };
   listValidation("city", listRef(1, catalog.cities.length), "Ciudad");
-  listValidation("vehicleType", listRef(2, catalog.vehicleTypes.length), "Tipo de vehículo");
-  listValidation("brand", listRef(3, brands.length), "Marca");
-  listValidation("model", listRef(4, modelNames.length), "Modelo");
-  listValidation("color", listRef(5, catalog.colors.length), "Color");
+  if (!isPhone) {
+    listValidation("vehicleType", listRef(2, catalog.vehicleTypes.length), "Tipo de vehículo");
+    listValidation("brand", listRef(3, brands.length), "Marca");
+    listValidation("model", listRef(4, modelNames.length), "Modelo");
+    listValidation("color", listRef(5, catalog.colors.length), "Color");
+    listValidation("use", `"${VEHICLE_USES.join(",")}"`, "Uso");
+  }
   listValidation("gender", `"HOMBRE,MUJER"`, "Género");
   listValidation("maritalStatus", `"${MARITAL_STATUSES.join(",")}"`, "Estado civil");
   listValidation("vehicleStatus", `"${VEHICLE_STATUSES.join(",")}"`, "Estado");
-  listValidation("use", `"${VEHICLE_USES.join(",")}"`, "Uso");
   listValidation("durationYears", `"1,2,3,4,5"`, "Años de vigencia");
   for (let r = 2; r <= lastRow; r++) {
     for (const key of ["birthDate", "startDate"] as const) sheet.getCell(`${colOf(key)}${r}`).numFmt = "dd/mm/yyyy";
     sheet.getCell(`${colOf("identification")}${r}`).numFmt = "@";
     sheet.getCell(`${colOf("phone")}${r}`).numFmt = "@";
+    if (isPhone) sheet.getCell(`${colOf("imei")}${r}`).numFmt = "@";
     sheet.getCell(`${colOf("insuredValue")}${r}`).numFmt = "#,##0.00";
   }
 
@@ -219,12 +241,12 @@ export async function buildBulkTemplate(catalog: BulkCatalog) {
     cell.font = { bold: true, color: { argb: "FFFFFFFF" } };
     cell.fill = { type: "pattern", pattern: "solid", fgColor: { argb: NAVY } };
   });
-  BULK_COLUMNS.forEach((c, i) => {
+  columns.forEach((c, i) => {
     info.getCell(start + 1 + i, 1).value = c.header + (c.required ? " *" : "");
     info.getCell(start + 1 + i, 2).value = c.note;
   });
-  info.getCell(start + BULK_COLUMNS.length + 2, 1).value = "* Obligatorio. La fila de ejemplo (en cursiva) debe borrarse antes de subir el archivo.";
-  info.getCell(start + BULK_COLUMNS.length + 2, 1).font = { italic: true, color: { argb: "FF5B6B7F" } };
+  info.getCell(start + columns.length + 2, 1).value = "* Obligatorio. La fila de ejemplo (en cursiva) debe borrarse antes de subir el archivo.";
+  info.getCell(start + columns.length + 2, 1).font = { italic: true, color: { argb: "FF5B6B7F" } };
 
   wb.views = [{ x: 0, y: 0, width: 20000, height: 12000, firstSheet: 0, activeTab: 0, visibility: "visible" }];
   return Buffer.from(await wb.xlsx.writeBuffer());
@@ -259,7 +281,8 @@ export function restoreLeadingZero(v: string, lengths: number[]) {
 }
 
 /** Lee la hoja "Órdenes" mapeando las columnas por su encabezado. */
-export async function parseBulkWorkbook(buffer: ArrayBuffer): Promise<{ rows: BulkRowResult[]; error?: string }> {
+export async function parseBulkWorkbook(buffer: ArrayBuffer, kind: AssetKind): Promise<{ rows: BulkRowResult[]; error?: string }> {
+  const columns = bulkColumns(kind);
   const wb = new ExcelJS.Workbook();
   try {
     await wb.xlsx.load(buffer);
@@ -269,18 +292,18 @@ export async function parseBulkWorkbook(buffer: ArrayBuffer): Promise<{ rows: Bu
   const sheet = wb.getWorksheet("Órdenes") ?? wb.worksheets[0];
   if (!sheet) return { rows: [], error: "El archivo no tiene hojas." };
 
-  const headerMap = new Map<number, keyof BulkRow>();
+  const headerMap = new Map<number, BulkField>();
   sheet.getRow(1).eachCell((cell, col) => {
-    const found = BULK_COLUMNS.find((c) => norm(c.header) === norm(cellText(cell.value)));
+    const found = columns.find((c) => norm(c.header) === norm(cellText(cell.value)));
     if (found) headerMap.set(col, found.key);
   });
-  const missing = BULK_COLUMNS.filter((c) => c.required && ![...headerMap.values()].includes(c.key));
+  const missing = columns.filter((c) => c.required && ![...headerMap.values()].includes(c.key));
   if (missing.length) return { rows: [], error: `Faltan columnas de la plantilla: ${missing.map((c) => c.header).join(", ")}.` };
 
   const rows: BulkRowResult[] = [];
   sheet.eachRow((row, rowNumber) => {
     if (rowNumber === 1) return;
-    const data = Object.fromEntries(BULK_COLUMNS.map((c) => [c.key, ""])) as Record<keyof BulkRow, string>;
+    const data = Object.fromEntries([...BULK_COLUMNS, ...PHONE_COLUMNS].map((c) => [c.key, ""])) as Record<BulkField, string>;
     headerMap.forEach((key, col) => { data[key] = cellText(row.getCell(col).value); });
     if (Object.values(data).every((v) => !v)) return; // fila vacía
     if (/^ejemplo\b/i.test(data.name)) return; // fila de ejemplo de la plantilla
@@ -289,18 +312,41 @@ export async function parseBulkWorkbook(buffer: ArrayBuffer): Promise<{ rows: Bu
     // Excel guarda cédulas y teléfonos numéricos sin el 0 inicial: se restituye.
     data.identification = restoreLeadingZero(data.identification, [9, 12]);
     data.phone = restoreLeadingZero(data.phone, [9]);
+    if (kind === "CELULAR") data.imei = restoreLeadingZero(data.imei, [14]);
     rows.push({ row: rowNumber, data, errors: [] });
   });
   if (rows.length > BULK_MAX_ROWS) return { rows: [], error: `El archivo tiene ${rows.length} filas; el máximo es ${BULK_MAX_ROWS}.` };
   return { rows };
 }
 
-export type ResolvedRow = BulkRow & { cityId: string; vehicleTypeId: string };
+type CommonRow = Omit<PhoneBulkRow, "imei">;
+export type ResolvedRow = CommonRow & Partial<Pick<BulkRow, "year" | "use" | "plate">> & { kind: AssetKind; cityId: string; vehicleTypeId?: string; imei?: string };
 
 /** Valida forma y catálogos del producto; devuelve los errores por fila y las filas resueltas (ids de ciudad/tipo). */
 export function validateBulkRows(rows: BulkRowResult[], catalog: BulkCatalog) {
   const { min, max } = startDateRange();
   const findBy = <T extends { name: string }>(list: T[], v: string) => list.find((x) => norm(x.name) === norm(v));
+  if (catalog.kind === "CELULAR") {
+    const imeis = new Map<string, number>();
+    for (const r of rows) {
+      const imei = normalizeImei(r.data.imei ?? "");
+      if (imei) imeis.set(imei, (imeis.get(imei) ?? 0) + 1);
+    }
+    const resolved = new Map<number, ResolvedRow>();
+    const results = rows.map((r) => {
+      const errors: string[] = [];
+      const parsed = phoneBulkRowSchema.safeParse({ ...r.data, imei: r.data.imei ?? "", address: r.data.address || undefined });
+      if (!parsed.success) for (const issue of parsed.error.issues) errors.push(issue.message);
+      const city = findBy(catalog.cities, r.data.city);
+      if (r.data.city && !city) errors.push(`Ciudad "${r.data.city}" no habilitada para el producto.`);
+      if (parsed.success && (parsed.data.startDate < min || parsed.data.startDate > max)) errors.push("Inicio de vigencia: entre hoy y los próximos 90 días.");
+      const imei = normalizeImei(r.data.imei ?? "");
+      if (imei && (imeis.get(imei) ?? 0) > 1) errors.push(`IMEI ${imei} repetido en el archivo.`);
+      if (!errors.length && parsed.success && city) resolved.set(r.row, { ...parsed.data, kind: "CELULAR", cityId: city.id });
+      return { ...r, errors };
+    });
+    return { results, resolved };
+  }
   const plates = new Map<string, number>();
   for (const r of rows) {
     const p = r.data.plate.replace(/[^a-z0-9]/gi, "").toUpperCase();
@@ -323,7 +369,7 @@ export function validateBulkRows(rows: BulkRowResult[], catalog: BulkCatalog) {
     const plate = r.data.plate.replace(/[^a-z0-9]/gi, "").toUpperCase();
     if (plate && (plates.get(plate) ?? 0) > 1) errors.push(`Placa ${plate} repetida en el archivo.`);
     if (!errors.length && parsed.success && city && type && model && color) {
-      resolved.set(r.row, { ...parsed.data, brand: model.brand, model: model.model, color, plate: plate || undefined, cityId: city.id, vehicleTypeId: type.id });
+      resolved.set(r.row, { ...parsed.data, kind: "VEHICULO", brand: model.brand, model: model.model, color, plate: plate || undefined, cityId: city.id, vehicleTypeId: type.id });
     }
     return { ...r, errors };
   });
@@ -418,6 +464,7 @@ export async function saveBulkOrders(
         quoteIds[i] = await createQuoteWithConnection(conn, {
           clientId,
           productId: input.productId,
+          assetKind: r.kind,
           vehicleTypeId: r.vehicleTypeId,
           brand: r.brand,
           model: r.model,
@@ -427,6 +474,7 @@ export async function saveBulkOrders(
           vehicleStatus: r.vehicleStatus,
           use: r.use,
           plate: r.plate,
+          imei: r.imei,
           durationYears: r.durationYears,
           coverageIds: input.coverageIds,
           coverageStartDate: r.startDate,

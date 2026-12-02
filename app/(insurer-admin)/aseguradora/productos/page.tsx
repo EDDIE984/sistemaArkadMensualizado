@@ -4,6 +4,7 @@ import { ArrowRight, CheckCircle2, Filter, X } from "lucide-react";
 import { AdminPage, AdminPanel, StatusPill } from "@/components/admin/admin-ui";
 import { ProductForm } from "@/components/insurer/maintenance-forms";
 import { toggleProduct } from "@/app/actions/insurer";
+import { branchName } from "@/lib/quotes/branch";
 import { requireInsurerAdmin } from "@/lib/auth/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -31,7 +32,7 @@ export default async function Products({ searchParams }: { searchParams: Promise
     .order("nombre");
   if (selectedChannel) productsQuery = productsQuery.eq("canal_id", selectedChannel.id);
   const products = await productsQuery;
-  const branchOptions = (branches.data ?? []).map((branch) => ({ id: branch.id, name: relationName(branch.ramo_base, "nombre") }));
+  const branchOptions = (branches.data ?? []).map((branch) => ({ id: branch.id, name: branchName(relationName(branch.ramo_base, "nombre")) }));
   const defaultChannelId = newChannel?.id ?? selectedChannel?.id;
 
   return <AdminPage eyebrow="Oferta comercial" title="Productos" description="Crea productos y entra a su configuración de riesgos, tarifas y protección.">
@@ -47,7 +48,7 @@ export default async function Products({ searchParams }: { searchParams: Promise
 
       <div id="nuevo-producto" className="scroll-mt-24"><AdminPanel title="Nuevo producto" description="Asócialo a un canal y un ramo habilitado" open={Boolean(newChannel) || !products.data?.length}><ProductForm key={defaultChannelId ?? "nuevo"} channels={channels} branches={branchOptions} defaultChannelId={defaultChannelId} /></AdminPanel></div>
 
-      {(products.data ?? []).map((product) => <AdminPanel key={product.id} title={product.nombre} description={`${relationName(product.canal, "nombre")} · ${relationName(product.aseguradora_ramo, "ramo_base", "nombre")}`}>
+      {(products.data ?? []).map((product) => <AdminPanel key={product.id} title={product.nombre} description={`${relationName(product.canal, "nombre")} · ${branchName(relationName(product.aseguradora_ramo, "ramo_base", "nombre"))}`}>
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3"><StatusPill active={product.activo} /><div className="flex gap-2"><form action={toggleProduct}><input type="hidden" name="id" value={product.id} /><input type="hidden" name="active" value={String(!product.activo)} /><button className="min-h-10 rounded-full border border-line px-4 text-xs font-bold hover:bg-ink/5">{product.activo ? "Desactivar" : "Activar"}</button></form><Link href={`/aseguradora/productos/${product.id}`} className="inline-flex min-h-10 items-center gap-2 rounded-full bg-ink px-4 text-xs font-bold text-white">Configurar <ArrowRight className="size-3.5" /></Link></div></div>
         <ProductForm channels={channels} branches={branchOptions} item={product} />
       </AdminPanel>)}

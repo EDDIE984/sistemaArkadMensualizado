@@ -4,6 +4,8 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { CheckCheck, CreditCard, Info, LoaderCircle, RefreshCw } from "lucide-react";
 import { savePayments } from "@/app/actions/payments";
+import { BranchPill } from "@/components/policy/branch-pill";
+import { ASSET_LABELS } from "@/lib/quotes/branch";
 import { day, money, month, type PaymentFilters, type PaymentInput, type PaymentResult, type PaymentRow, type PaymentSummary } from "@/lib/payments/types";
 
 const field = "mt-2 min-h-11 w-full rounded-xl border border-line bg-white px-3 text-sm outline-none focus:border-brand";
@@ -132,14 +134,14 @@ export function PaymentsTable({ rows, summary, filters, today }: { rows: Payment
     <section aria-label="Cuotas mensuales" className="glass-panel overflow-hidden">
       <div className="overflow-x-auto"><table className="w-full min-w-[900px] text-left text-sm"><thead className="bg-surface-muted text-[10px] uppercase tracking-wider text-ink-subtle"><tr>
         <th className="w-12 px-3 py-2"><label className="flex size-11 cursor-pointer items-center justify-center"><input type="checkbox" aria-label="Seleccionar cuotas por cobrar de esta página" checked={pageChecked} disabled={!payable.length || pending} onChange={togglePage} className="size-4 accent-ink" /></label></th>
-        <th className="px-3 py-4">Cliente / póliza</th><th className="px-3 py-4">Producto / placa</th><th className="px-3 py-4">Mes afectado</th><th className="px-3 py-4 text-right">Cuota / saldo</th><th className="px-3 py-4">Estado / pago</th>
+        <th className="px-3 py-4">Cliente / póliza</th><th className="px-3 py-4">Producto / placa o IMEI</th><th className="px-3 py-4">Mes afectado</th><th className="px-3 py-4 text-right">Cuota / saldo</th><th className="px-3 py-4">Estado / pago</th>
       </tr></thead><tbody className="divide-y divide-line">{rows.map((r) => {
         const checked = isChecked(r);
         const reason = disabledReason(r);
         return <tr key={r.id} className={checked ? "bg-brand/5" : "hover:bg-surface-muted/50"}>
           <td className="px-3 py-3"><label className="flex size-11 cursor-pointer items-center justify-center" title={reason ?? undefined}><input type="checkbox" aria-label={`Seleccionar cuota ${r.installment} de ${r.client}, ${month(r.due)}, póliza ${r.policy}`} checked={checked} disabled={pending || !payableRow(r) || (!checked && Boolean(reason))} onChange={() => toggle(r)} className="size-4 accent-ink" /></label></td>
           <td className="px-3 py-4"><p className="font-semibold">{r.client}</p><p className="mt-1 text-xs text-ink-subtle">{r.identification || "Sin identificación"}</p><p className="mt-1 text-xs text-ink-muted">Póliza {r.policy}</p></td>
-          <td className="px-3 py-4"><p>{r.product}</p><p className="mt-1 text-xs text-ink-subtle">{r.plate || "Sin placa"}</p></td>
+          <td className="px-3 py-4"><p>{r.product}</p><p className="mb-1.5 mt-1 text-xs text-ink-subtle">{r.plate || ASSET_LABELS[r.kind].noId}</p><BranchPill kind={r.kind} /></td>
           <td className="px-3 py-4"><p className="font-semibold capitalize">{month(r.due)}</p><p className="mt-1 text-xs text-ink-subtle">Cuota {r.installment} · vence {day(r.due)}</p>{reason && <p className="mt-1 max-w-56 text-[11px] text-amber-700">{reason}</p>}</td>
           <td className="px-3 py-4 text-right tabular-nums"><p className="font-bold">{money(r.balance)}</p><p className="mt-1 text-xs text-ink-subtle">Cuota {money(r.amount)}</p></td>
           <td className="px-3 py-4"><span className={`rounded-full border px-2 py-1 text-[10px] font-bold ${r.status === "PAGADO" ? "border-brand/30 bg-brand/10 text-brand-text" : r.status === "VENCIDO" ? "border-red-200 bg-red-50 text-red-700" : "border-line bg-surface-muted text-ink-muted"}`}>{r.status === "PAGADO" ? "Pagado" : r.status === "VENCIDO" ? "Vencido" : "Pendiente"}</span>{r.paid_on && <div className="mt-2 max-w-48 break-words text-[11px] text-ink-subtle"><p>Último pago: {day(r.paid_on)}</p><p>{r.method}{r.reference && ` · ${r.reference}`}</p><p>{r.registered_by}</p></div>}</td>

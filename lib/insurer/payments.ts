@@ -41,7 +41,7 @@ function paymentScope(scope: Scope, f: Window) {
 
 const COLUMNS = `pa.id, pa.fecha_pago::text as "paidOn", pa.monto_pagado::float as amount, pa.metodo_pago as method, pa.referencia as reference,
   ur.nombre as "registeredBy", cl.nombre_razon_social as client, cl.identificacion as identification, cl.email,
-  po.numero_poliza as policy, v.placa as plate, v.marca as brand, v.modelo as model, p.nombre as product, ch.nombre as channel,
+  po.numero_poliza as policy, v.tipo_bien as kind, v.placa as plate, v.imei, v.marca as brand, v.modelo as model, p.nombre as product, ch.nombre as channel,
   t.numero_cuota as installment, t.fecha_vencimiento::text as due,
   pa.conciliado_en::text as "reconciledAt", uc.nombre as "reconciledBy"`;
 const ORDER = `order by pa.fecha_pago desc, po.numero_poliza, t.numero_cuota, pa.id`;
@@ -78,7 +78,7 @@ export async function reconcilePayments(actor: { insurerId: string; userId: stri
   let target: { from: string; values: unknown[]; extra: string };
   if (input.selection.mode === "all") {
     const f = input.selection.filters;
-    const { scope } = await resolveInsurerSummaryScope(actor.insurerId, { canal: f.channel ?? undefined, productos: f.products });
+    const { scope } = await resolveInsurerSummaryScope(actor.insurerId, { ramo: f.branch ?? undefined, canal: f.channel ?? undefined, productos: f.products });
     const base = paymentScope({ ...scope, insurerId: actor.insurerId }, f);
     target = { ...base, extra: `and not (pa.id = any($8::uuid[]))` };
     target.values = [...base.values, input.selection.exclude];

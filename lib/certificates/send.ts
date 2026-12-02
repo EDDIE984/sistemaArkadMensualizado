@@ -50,16 +50,19 @@ export async function verifyEmailDomain(email: string, cache = new Map<string, b
 export async function sendCertificateEmail(to: string, data: CertificateData, pdf: Uint8Array) {
   const config = getMailConfig();
   const fileName = `Certificado-${data.number}.pdf`;
-  const vehicle = `${data.vehicle.brand} ${data.vehicle.model}${data.vehicle.plate ? ` (${data.vehicle.plate.toUpperCase()})` : ""}`;
+  const phone = data.vehicle.kind === "CELULAR";
+  const doc = phone ? "certificado de asistencia celular" : "certificado de cobertura";
+  const idText = phone ? data.vehicle.imei && ` (IMEI ${data.vehicle.imei})` : data.vehicle.plate && ` (${data.vehicle.plate.toUpperCase()})`;
+  const vehicle = `${data.vehicle.brand} ${data.vehicle.model}${idText || ""}`;
   try {
     const info = await createMailTransport(config).sendMail({
       from: `"${config.fromName}" <${config.fromEmail}>`,
       to,
-      subject: `Tu certificado de cobertura ${data.number} · ${data.insurer}`,
+      subject: `Tu ${doc} ${data.number} · ${data.insurer}`,
       text: [
         `Hola ${firstName(data.client.name)},`,
         "",
-        `Adjuntamos tu certificado de cobertura ${data.number} del producto ${data.product} de ${data.insurer} para tu vehículo ${vehicle}.`,
+        `Adjuntamos tu ${doc} ${data.number} del producto ${data.product} de ${data.insurer} para tu ${phone ? "equipo" : "vehículo"} ${vehicle}.`,
         `Cuota mensual: ${money(data.monthlyPayment)}.`,
         "",
         "Este es un correo automático, por favor no respondas a este mensaje. Ante cualquier consulta comunícate con tu asesor.",
@@ -67,15 +70,15 @@ export async function sendCertificateEmail(to: string, data: CertificateData, pd
       html: `
         <div style="font-family:Arial,sans-serif;max-width:560px;margin:0 auto;color:#173250">
           <div style="border-bottom:3px solid #02c7b3;padding:20px 0 14px">
-            <p style="margin:0;font-size:12px;letter-spacing:.16em;color:#00897b;font-weight:bold">KUANTIQ · CERTIFICADO DE COBERTURA</p>
+            <p style="margin:0;font-size:12px;letter-spacing:.16em;color:#00897b;font-weight:bold">KUANTIQ · ${doc.toUpperCase()}</p>
           </div>
           <h1 style="font-size:22px;margin:22px 0 8px">Hola ${escape(firstName(data.client.name))},</h1>
           <p style="font-size:15px;line-height:1.6;color:#5b6b7f;margin:0 0 16px">
-            Adjuntamos tu certificado de cobertura <strong style="color:#173250">${escape(data.number)}</strong>
+            Adjuntamos tu ${doc} <strong style="color:#173250">${escape(data.number)}</strong>
             del producto <strong style="color:#173250">${escape(data.product)}</strong> de ${escape(data.insurer)}.
           </p>
           <table style="width:100%;border-collapse:collapse;font-size:14px;background:#f5f8fb;border-radius:12px">
-            <tr><td style="padding:10px 14px;color:#74839a">Vehículo</td><td style="padding:10px 14px;text-align:right;font-weight:bold">${escape(vehicle)}</td></tr>
+            <tr><td style="padding:10px 14px;color:#74839a">${phone ? "Equipo" : "Vehículo"}</td><td style="padding:10px 14px;text-align:right;font-weight:bold">${escape(vehicle)}</td></tr>
             <tr><td style="padding:10px 14px;color:#74839a">Vigencia</td><td style="padding:10px 14px;text-align:right;font-weight:bold">${escape(fmtDay(data.term.start))} – ${escape(fmtDay(data.term.end))}</td></tr>
             <tr><td style="padding:10px 14px;color:#74839a">Cuota mensual</td><td style="padding:10px 14px;text-align:right;font-weight:bold">${escape(money(data.monthlyPayment))}</td></tr>
           </table>
@@ -149,7 +152,7 @@ export async function sendCertificateWhatsApp(conn: PoolClient, phone: string, d
   const body = JSON.stringify({
     to,
     text: [
-      `Hola ${firstName(data.client.name)}, te enviamos tu *certificado de cobertura ${data.number}* del producto ${data.product} de ${data.insurer}.`,
+      `Hola ${firstName(data.client.name)}, te enviamos tu *certificado de ${data.vehicle.kind === "CELULAR" ? "asistencia celular" : "cobertura"} ${data.number}* del producto ${data.product} de ${data.insurer}.`,
       "",
       "_Este es un mensaje automático, por favor no respondas a este número. Ante cualquier consulta comunícate con tu asesor._",
     ].join("\n"),

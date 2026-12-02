@@ -1,9 +1,10 @@
 import "server-only";
 
 import { getDbPool } from "@/lib/db/pool";
+import type { AssetKind } from "@/lib/quotes/branch";
 
 /*
- * Detalle de una Orden de Emisión / póliza (cliente, vehículo, producto,
+ * Detalle de una Orden de Emisión / póliza (cliente, bien asegurado, producto,
  * vigencia, coberturas, deducibles, cuotas con sus pagos y envíos del
  * certificado). Lo comparten el canal (solo sus órdenes) y la aseguradora
  * (solo las suyas): el acceso se restringe en el `where`.
@@ -11,9 +12,10 @@ import { getDbPool } from "@/lib/db/pool";
 
 export type OrderDetail = {
   id: string; estado: string; creado_en: string; anios_vigencia: number; inicio: string | null; fin: string | null; total_dias: number | null;
-  tasa_promedio: string; nivel_riesgo: number; cuota_fija_mensual: string;
+  tasa_promedio: string; nivel_riesgo: number | null; cuota_fija_mensual: string;
   cliente: string; identificacion: string | null; email: string | null; telefono: string | null; direccion: string | null;
   fecha_nacimiento: string | null; genero: string | null; estado_civil: string | null; ciudad: string | null;
+  tipo_bien: AssetKind; imei: string | null;
   marca: string; modelo: string; anio: number | null; color: string | null; placa: string | null; uso: string | null; estado_vh: string | null;
   valor_asegurado: string; tipo_vehiculo: string | null;
   producto: string; aseguradora: string; canal: string | null; agente: string | null;
@@ -39,7 +41,7 @@ export async function getOrderDetail(id: string, access: OrderAccess) {
             c.tasa_promedio::text, c.nivel_riesgo, c.cuota_fija_mensual::text,
             cl.nombre_razon_social as cliente, cl.identificacion, cl.email, cl.telefono, cl.direccion, cl.fecha_nacimiento::text,
             cl.genero, cl.estado_civil, ci.nombre as ciudad,
-            v.marca, v.modelo, v.anio, v.color, v.placa, v.uso, v.estado_vh, v.valor_asegurado::text, tv.descripcion as tipo_vehiculo,
+            v.tipo_bien, v.imei, v.marca, v.modelo, v.anio, v.color, v.placa, v.uso, v.estado_vh, v.valor_asegurado::text, tv.descripcion as tipo_vehiculo,
             p.nombre as producto, a.nombre_comercial as aseguradora, coalesce(ca.nombre, pca.nombre) as canal, u.nombre as agente,
             cc.id as cert_id, cc.numero as cert_numero, cc.canal_envio as cert_canal, cc.destino as cert_destino,
             cc.enviado_en::text as cert_enviado_en, cu.nombre as cert_usuario,
@@ -69,8 +71,8 @@ export async function getOrderDetail(id: string, access: OrderAccess) {
   if (!order) return null;
 
   const [coverages, deductibles, schedule, installments, resends, leveling] = await Promise.all([
-    db.query<{ name: string; value: string | null }>(
-      `select cb.nombre as name, coalesce(cc.valor_aplicado, pc.valor_o_porcentaje)::text as value
+    db.query<{ name: string; value: string | null; condition: string | null }>(
+      `select cb.nombre as name, coalesce(cc.valor_aplicado, pc.valor_o_porcentaje)::text as value, cc.condicion_aplicada as condition
        from cotizacion_cobertura cc join producto_cobertura pc on pc.id = cc.producto_cobertura_id
        join cobertura_base cb on cb.id = pc.cobertura_base_id
        where cc.cotizacion_id = $1 order by pc.orden, cb.nombre`, [id]),

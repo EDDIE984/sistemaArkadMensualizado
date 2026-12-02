@@ -4,11 +4,13 @@ import { Calculator, ChevronDown, FileText, ReceiptText, ScanSearch, Search, Shi
 import { AdminPage, AdminPanel } from "@/components/admin/admin-ui";
 import { EmitPolicyForm } from "@/components/insurer/emit-policy-form";
 import { PendingEmissionFilters } from "@/components/insurer/pending-emission-filters";
+import { BranchPill } from "@/components/policy/branch-pill";
 import { requireInsurerAdmin } from "@/lib/auth/session";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getDbPool } from "@/lib/db/pool";
 import { isCarroceria, requiredSlots } from "@/lib/inspeccion/slots";
 import { resolveInsurerSummaryScope } from "@/lib/insurer/summary-scope";
+import { ASSET_LABELS, BRANCH_LABELS, branchOfKind, type AssetKind } from "@/lib/quotes/branch";
 
 export const metadata: Metadata = { title: "Pendientes de emisión | Kuantiq", robots: { index: false, follow: false } };
 
@@ -21,6 +23,12 @@ type PendingRow = {
   cliente: string;
   producto: string;
   canal: string | null;
+  tipo_bien: AssetKind;
+  marca: string;
+  modelo: string;
+  anio: number | null;
+  placa: string | null;
+  imei: string | null;
   puede_emitir: boolean;
   inspeccion_id: string | null;
   inspeccion_estado: string | null;
@@ -33,7 +41,7 @@ type PendingRow = {
 
 type Cuota = { poliza_id: string; numero_cuota: number; fecha_vencimiento: string; monto: string; estado: string };
 
-type SearchParams = { q?: string | string[]; canal?: string | string[]; producto?: string | string[]; desde?: string | string[]; hasta?: string | string[] };
+type SearchParams = { ramo?: string | string[]; q?: string | string[]; canal?: string | string[]; producto?: string | string[]; desde?: string | string[]; hasta?: string | string[] };
 const first = (value: string | string[] | undefined) => typeof value === "string" ? value : undefined;
 const validDate = (value: string | undefined) => {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return "";
@@ -47,12 +55,13 @@ export default async function Operation({ searchParams }: { searchParams: Promis
   const db = createAdminClient();
   const pool = getDbPool();
   const params = await searchParams;
-  const scopeData = await resolveInsurerSummaryScope(insurerId, { canal: params.canal, productos: params.producto });
+  const scopeData = await resolveInsurerSummaryScope(insurerId, { ramo: params.ramo, canal: params.canal, productos: params.producto });
   const rawFrom = validDate(first(params.desde));
   const rawTo = validDate(first(params.hasta));
   const [from, to] = rawFrom && rawTo && rawFrom > rawTo ? [rawTo, rawFrom] : [rawFrom, rawTo];
   const policySearch = (first(params.q) ?? "").trim();
   const pendingParams = new URLSearchParams();
+  if (scopeData.selectedBranch) pendingParams.set("ramo", scopeData.selectedBranch);
   if (scopeData.selectedChannelId) pendingParams.set("canal", scopeData.selectedChannelId);
   if (scopeData.selectedProductIds[0]) pendingParams.set("producto", scopeData.selectedProductIds[0]);
   if (from) pendingParams.set("desde", from);
@@ -63,6 +72,7 @@ export default async function Operation({ searchParams }: { searchParams: Promis
     pool.query<PendingRow>(
       `select c.id, c.anios_vigencia, c.cuota_fija_mensual::text, c.fecha_inicio_vigencia::text as fecha_inicio_vigencia,
               c.creado_en::text as creado_en, cl.nombre_razon_social as cliente, p.nombre as producto, ch.nombre as canal,
+              v.tipo_bien, v.marca, v.modelo, v.anio, v.placa, v.imei,
               (
                 c.comision_canal_pct is not null
                 and (select count(*) from amortizacion_mensual am where am.cotizacion_id = c.id) = c.anios_vigencia * 12
@@ -82,6 +92,7 @@ export default async function Operation({ searchParams }: { searchParams: Promis
        from cotizacion c
        join cliente cl on cl.id = c.cliente_id
        join producto p on p.id = c.producto_id
+       join vehiculo v on v.id = c.vehiculo_id
        left join canal ch on ch.id = p.canal_id
        left join inspeccion i on i.cotizacion_id = c.id
        where c.aseguradora_id = $1 and c.estado = 'PENDIENTE'
@@ -93,8 +104,8 @@ export default async function Operation({ searchParams }: { searchParams: Promis
        limit 100`,
       [scopeData.scope.insurerId, scopeData.scope.channelId, scopeData.scope.productIds, from || null, to || null],
     ),
-    db.from("cotizacion").select("id,creado_en,estado,cuota_fija_mensual,anios_vigencia,cliente(nombre_razon_social,identificacion),producto(nombre)").eq("aseguradora_id", insurerId).order("creado_en", { ascending: false }).limit(200),
-    db.from("poliza").select("id,numero_poliza,fecha_emision,fecha_inicio_vigencia,fecha_fin_vigencia,estado,cotizacion!inner(id,aseguradora_id,cuota_fija_mensual,cliente(nombre_razon_social,identificacion),producto(nombre),vehiculo(placa))").eq("cotizacion.aseguradora_id", insurerId).order("fecha_emision", { ascending: false }).limit(200),
+    db.from("cotizacion").select("id,creado_en,estado,cuota_fija_mensual,anios_vigencia,cliente(nombre_razon_social,identificacion),producto(nombre),vehiculo(tipo_bien)").eq("aseguradora_id", insurerId).order("creado_en", { ascending: false }).limit(200),
+    db.from("poliza").select("id,numero_poliza,fecha_emision,fecha_inicio_vigencia,fecha_fin_vigencia,estado,cotizacion!inner(id,aseguradora_id,cuota_fija_mensual,cliente(nombre_razon_social,identificacion),producto(nombre),vehiculo(tipo_bien,marca,modelo,placa,imei))").eq("cotizacion.aseguradora_id", insurerId).order("fecha_emision", { ascending: false }).limit(200),
     db.from("tabla_cobranza").select("poliza_id,numero_cuota,fecha_vencimiento,monto,estado,poliza!inner(cotizacion!inner(aseguradora_id))").eq("poliza.cotizacion.aseguradora_id", insurerId).order("poliza_id").order("numero_cuota").limit(4000),
   ]);
 
@@ -106,7 +117,7 @@ export default async function Operation({ searchParams }: { searchParams: Promis
         const quote = firstRelation(policy.cotizacion);
         const client = firstRelation(quote?.cliente);
         const vehicle = firstRelation(quote?.vehiculo);
-        return [client?.nombre_razon_social, client?.identificacion, vehicle?.placa]
+        return [client?.nombre_razon_social, client?.identificacion, vehicle?.placa, vehicle?.imei]
           .some((value) => normalizeSearch(value).includes(normalizedSearch));
       })
     : allPolicyRows;
@@ -135,14 +146,15 @@ export default async function Operation({ searchParams }: { searchParams: Promis
 
       <div className="mt-4 grid gap-4">
         <AdminPanel title={`Pendientes de emisión (${pendingRows.length})`} description="Filtra órdenes por canal, producto o fecha antes de emitir y generar el cronograma de cobranza" open>
-          <PendingEmissionFilters channels={scopeData.channels} products={scopeData.products} selectedChannelId={scopeData.selectedChannelId} selectedProductId={scopeData.selectedProductIds[0] ?? null} from={from} to={to} />
+          <PendingEmissionFilters channels={scopeData.channels} products={scopeData.products} branches={scopeData.branches} selectedBranch={scopeData.selectedBranch} selectedChannelId={scopeData.selectedChannelId} selectedProductId={scopeData.selectedProductIds[0] ?? null} from={from} to={to} />
           <div className="grid gap-3">
             {pendingRows.map((row) => (
               <article key={row.id} className="rounded-2xl border border-line bg-surface-muted p-5">
                 <div className="flex flex-wrap items-start justify-between gap-4">
                   <div className="min-w-0">
-                    <p className="font-semibold">{row.cliente}</p>
+                    <p className="flex flex-wrap items-center gap-2 font-semibold">{row.cliente}<BranchPill kind={row.tipo_bien} /></p>
                     <p className="mt-0.5 text-xs text-ink-subtle">{row.producto}{row.canal ? ` · ${row.canal}` : ""}</p>
+                    <p className="mt-1 text-xs text-ink-muted">{assetText(row)}</p>
                     <div className="mt-3 flex flex-wrap gap-x-5 gap-y-1 text-xs text-ink-muted">
                       <span>Creada {date(row.creado_en)}</span>
                       <span><b className="text-ink">{money(row.cuota_fija_mensual)}</b> / mes</span>
@@ -177,19 +189,20 @@ export default async function Operation({ searchParams }: { searchParams: Promis
           </div>
         </AdminPanel>
 
-        <AdminPanel title={`Pólizas emitidas (${policyRows.length}${policySearch ? ` de ${allPolicyRows.length}` : ""})`} description="Busca por cédula, nombre o placa; abre una póliza para ver su cronograma" open>
+        <AdminPanel title={`Pólizas emitidas (${policyRows.length}${policySearch ? ` de ${allPolicyRows.length}` : ""})`} description="Busca por cédula, nombre, placa o IMEI; abre una póliza para ver su cronograma" open>
           <form className="mb-4 flex flex-col gap-3 sm:flex-row" role="search" aria-label="Buscar pólizas emitidas">
+            {scopeData.selectedBranch && <input type="hidden" name="ramo" value={scopeData.selectedBranch} />}
             {scopeData.selectedChannelId && <input type="hidden" name="canal" value={scopeData.selectedChannelId} />}
             {scopeData.selectedProductIds[0] && <input type="hidden" name="producto" value={scopeData.selectedProductIds[0]} />}
             {from && <input type="hidden" name="desde" value={from} />}
             {to && <input type="hidden" name="hasta" value={to} />}
             <label className="relative min-w-0 flex-1">
-              <span className="sr-only">Cédula, nombre del cliente o placa</span>
+              <span className="sr-only">Cédula, nombre del cliente, placa o IMEI</span>
               <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" aria-hidden="true" />
               <input
                 name="q"
                 defaultValue={policySearch}
-                placeholder="Cédula, nombre del cliente o placa"
+                placeholder="Cédula, nombre del cliente, placa o IMEI"
                 className="min-h-11 w-full rounded-xl border border-line bg-white py-2 pl-11 pr-4 text-base text-ink outline-none placeholder:text-ink-subtle focus:border-brand/60 sm:text-sm"
               />
             </label>
@@ -207,9 +220,9 @@ export default async function Operation({ searchParams }: { searchParams: Promis
                 <details key={p.id} className="group rounded-2xl border border-line bg-surface-muted">
                   <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 p-4 [&::-webkit-details-marker]:hidden">
                     <div className="min-w-0">
-                      <p className="font-bold">{p.numero_poliza}</p>
+                      <p className="flex flex-wrap items-center gap-2 font-bold">{p.numero_poliza}<BranchPill kind={kindOf(firstRelation(p.cotizacion)?.vehiculo)} /></p>
                       <p className="mt-0.5 text-xs text-ink-subtle">
-                        {nested(p.cotizacion, "cliente", "nombre_razon_social")} · {nested(p.cotizacion, "producto", "nombre")} · {date(p.fecha_inicio_vigencia)} – {date(p.fecha_fin_vigencia)}
+                        {nested(p.cotizacion, "cliente", "nombre_razon_social")} · {nested(p.cotizacion, "producto", "nombre")} · {nested(p.cotizacion, "vehiculo", "imei") !== "—" ? `IMEI ${nested(p.cotizacion, "vehiculo", "imei")}` : nested(p.cotizacion, "vehiculo", "placa") !== "—" ? `Placa ${nested(p.cotizacion, "vehiculo", "placa")}` : "Sin placa"} · {date(p.fecha_inicio_vigencia)} – {date(p.fecha_fin_vigencia)}
                       </p>
                     </div>
                     <div className="flex items-center gap-3">
@@ -243,8 +256,8 @@ export default async function Operation({ searchParams }: { searchParams: Promis
 
         <AdminPanel title={`Cotizaciones (${quotes.data?.length || 0})`} description="Últimas 200 cotizaciones de tu aseguradora">
           <Table
-            headers={["Cliente", "Producto", "Fecha", "Cuota", "Estado"]}
-            rows={(quotes.data || []).map((x) => [relation(x.cliente, "nombre_razon_social"), relation(x.producto, "nombre"), date(x.creado_en), money(x.cuota_fija_mensual), x.estado])}
+            headers={["Cliente", "Ramo", "Producto", "Fecha", "Cuota", "Estado"]}
+            rows={(quotes.data || []).map((x) => [relation(x.cliente, "nombre_razon_social"), BRANCH_LABELS[branchOfKind(kindOf(x.vehiculo))], relation(x.producto, "nombre"), date(x.creado_en), money(x.cuota_fija_mensual), x.estado])}
           />
         </AdminPanel>
       </div>
@@ -337,6 +350,16 @@ function nested(value: unknown, ...keys: string[]): string {
     if (Array.isArray(current)) current = current[0];
   }
   return current == null ? "—" : String(current);
+}
+
+function kindOf(vehicle: unknown): AssetKind {
+  return firstRelation(vehicle)?.tipo_bien === "CELULAR" ? "CELULAR" : "VEHICULO";
+}
+
+function assetText(row: PendingRow) {
+  const labels = ASSET_LABELS[row.tipo_bien];
+  const id = row.imei ?? row.placa?.toUpperCase();
+  return `${[row.marca, row.modelo, row.anio].filter(Boolean).join(" ")} · ${id ? `${labels.id} ${id}` : labels.noId}`;
 }
 
 function firstRelation(value: unknown): Record<string, unknown> | null {

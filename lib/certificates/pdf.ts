@@ -1,32 +1,13 @@
 import "server-only";
 
-import { readFile } from "node:fs/promises";
-import path from "node:path";
 import { degrees, PDFDocument, rgb, StandardFonts, type PDFFont, type PDFPage } from "pdf-lib";
 import type { CertificateData } from "@/lib/certificates/data";
-
-const NAVY = rgb(23 / 255, 50 / 255, 80 / 255);
-const TEAL = rgb(2 / 255, 199 / 255, 179 / 255);
-const TEAL_TEXT = rgb(0, 137 / 255, 123 / 255);
-const MUTED = rgb(91 / 255, 107 / 255, 127 / 255);
-const SUBTLE = rgb(116 / 255, 131 / 255, 154 / 255);
-const LINE = rgb(227 / 255, 233 / 255, 240 / 255);
-const SURFACE = rgb(245 / 255, 248 / 255, 251 / 255);
-const TEAL_SOFT = rgb(230 / 255, 249 / 255, 247 / 255);
-
-const W = 595.28;
-const H = 841.89;
-const M = 42;
-
-const money = (n: number) => new Intl.NumberFormat("es-EC", { style: "currency", currency: "USD" }).format(n);
-const day = (iso: string | null) => (iso ? iso.slice(0, 10).split("-").reverse().join("/") : "—");
-const today = (d: Date) => new Intl.DateTimeFormat("es-EC", { timeZone: "America/Guayaquil", day: "2-digit", month: "2-digit", year: "numeric" }).format(d);
-const title = (v: string) => v.toLowerCase().replace(/(^|[\s_])\p{L}/gu, (m) => m.toUpperCase()).replace(/_/g, " ");
-
-let logoBytes: Promise<Buffer> | null = null;
+import { renderPhoneCertificatePdf } from "@/lib/certificates/pdf-celular";
+import { day, H, LINE, loadLogo, M, money, MUTED, NAVY, NOTES, SUBTLE, SURFACE, TEAL, TEAL_SOFT, TEAL_TEXT, title, today, W } from "@/lib/certificates/pdf-theme";
 
 /** Genera el PDF del certificado. Con `preview` se marca como vista previa (aún sin número). */
 export async function renderCertificatePdf(data: CertificateData, opts: { preview?: boolean } = {}) {
+  if (data.vehicle.kind === "CELULAR") return renderPhoneCertificatePdf(data, opts);
   const doc = await PDFDocument.create();
   doc.setTitle(`Certificado de cobertura ${data.number}`);
   doc.setAuthor("Kuantiq");
@@ -34,8 +15,7 @@ export async function renderCertificatePdf(data: CertificateData, opts: { previe
   const page = doc.addPage([W, H]);
   const regular = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  logoBytes ??= readFile(path.join(process.cwd(), "public/images/logo-kuantiq.png"));
-  const logo = await doc.embedPng(await logoBytes);
+  const logo = await doc.embedPng(await loadLogo());
 
   const text = (p: PDFPage, s: string, x: number, y: number, size: number, font: PDFFont, color = NAVY) => p.drawText(s, { x, y, size, font, color });
   const fit = (s: string, font: PDFFont, size: number, max: number) => {
@@ -87,7 +67,7 @@ export async function renderCertificatePdf(data: CertificateData, opts: { previe
     ["Ciudad", data.client.city],
   ];
   const right: [string, string][] = [
-    ["Vehículo", `${data.vehicle.brand} ${data.vehicle.model} ${data.vehicle.year}`],
+    ["Vehículo", `${data.vehicle.brand} ${data.vehicle.model} ${data.vehicle.year ?? ""}`],
     ["Placa", data.vehicle.plate ? data.vehicle.plate.toUpperCase() : "Sin placa"],
     ["Color", title(data.vehicle.color)],
     ["Uso / Estado", `${title(data.vehicle.use)} · ${title(data.vehicle.status)}`],
@@ -145,12 +125,7 @@ export async function renderCertificatePdf(data: CertificateData, opts: { previe
   text(page, nCuotas, tx - regular.widthOfTextAtSize(nCuotas, 8.5), y - 55, 8.5, regular, MUTED);
 
   // ── Pie ──
-  const notes = [
-    "Documento generado electrónicamente; no requiere firma. La póliza será emitida por la aseguradora conforme a sus",
-    "condiciones generales y particulares. Ante cualquier consulta comunícate con tu asesor; este documento se envía desde",
-    "una dirección automática, por favor no respondas al mensaje.",
-  ];
-  notes.forEach((n, i) => text(page, n, M, M + 30 - i * 11, 7.5, regular, SUBTLE));
+  NOTES.forEach((n, i) => text(page, n, M, M + 30 - i * 11, 7.5, regular, SUBTLE));
   page.drawLine({ start: { x: M, y: M + 44 }, end: { x: W - M, y: M + 44 }, thickness: 0.6, color: LINE });
   const brand = "Kuantiq · Tecnología confiable";
   text(page, brand, W - M - bold.widthOfTextAtSize(brand, 7.5), M - 6, 7.5, bold, TEAL_TEXT);

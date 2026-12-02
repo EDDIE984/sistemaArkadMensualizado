@@ -71,11 +71,11 @@ export function InspeccionFiltros({ selected }: { selected: Selected }) {
           </select>
         </label>
         <label className="grid gap-1.5">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">Placa</span>
+          <span className="text-[10px] font-bold uppercase tracking-wider text-ink-subtle">Placa / IMEI</span>
           <input
             name="placa"
             defaultValue={selected.placa ?? ""}
-            placeholder="ABC-1234"
+            placeholder="Placa o IMEI"
             autoCapitalize="characters"
             className={control}
           />

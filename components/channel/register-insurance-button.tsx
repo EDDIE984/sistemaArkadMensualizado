@@ -9,13 +9,13 @@ const OPTIONS = [
     href: "/canal/cotizaciones/nueva",
     icon: Keyboard,
     title: "Ingreso manual",
-    description: "Registra una orden digitando los datos del cliente y su vehículo.",
+    description: "Registra una orden digitando los datos del cliente y su vehículo o celular.",
   },
   {
     href: "/canal/cotizaciones/carga-masiva",
     icon: FileSpreadsheet,
     title: "Carga masiva desde Excel",
-    description: "Sube un listado de clientes y vehículos usando la plantilla.",
+    description: "Sube un listado de clientes y vehículos o celulares usando la plantilla.",
   },
 ] as const;
 

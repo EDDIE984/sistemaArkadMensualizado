@@ -30,13 +30,14 @@ import {
   type InspeccionFotoView,
   type InspeccionView,
 } from "@/lib/inspeccion/types";
+import type { AssetKind } from "@/lib/quotes/branch";
 import { CarroceriaIcon } from "@/components/inspeccion/carroceria-icons";
 import { Silhouette } from "@/components/inspeccion/silhouettes";
 
 type Props = {
   cotizacionId: string;
   actor: "CLIENTE" | "CANAL";
-  vehiculo: { marca: string | null; modelo: string | null; anio: number | null };
+  vehiculo: { kind: AssetKind; marca: string | null; modelo: string | null; anio: number | null };
   inspeccion: InspeccionView | null;
 };
 
@@ -45,10 +46,44 @@ const panel = "rounded-2xl border border-line bg-surface-muted backdrop-blur";
 export function InspeccionWorkspace({ cotizacionId, actor, vehiculo, inspeccion }: Props) {
   const vehicleLabel = [vehiculo.marca, vehiculo.modelo, vehiculo.anio].filter(Boolean).join(" ") || "tu vehículo";
 
+  if (!inspeccion && vehiculo.kind === "CELULAR") {
+    return <PhoneStart cotizacionId={cotizacionId} label={vehicleLabel} />;
+  }
   if (!inspeccion) {
     return <CarroceriaPicker cotizacionId={cotizacionId} vehicleLabel={vehicleLabel} />;
   }
   return <SlotBoard cotizacionId={cotizacionId} actor={actor} inspeccion={inspeccion} />;
+}
+
+/* ------------------------------------------------------------------ */
+/* Paso 1 — celular: no hay carrocería que elegir                      */
+/* ------------------------------------------------------------------ */
+
+function PhoneStart({ cotizacionId, label }: { cotizacionId: string; label: string }) {
+  const [state, action, pending] = useActionState(iniciarInspeccion, initialInspeccionState);
+  return (
+    <form action={action} className={`${panel} p-5 sm:p-7`}>
+      <input type="hidden" name="cotizacionId" value={cotizacionId} />
+      <input type="hidden" name="carroceria" value="CELULAR" />
+      <h2 className="text-lg font-bold">Inspección de {label}</h2>
+      <p className="mt-1 text-sm text-ink-muted">
+        Te pediremos {requiredSlots("CELULAR").length} fotos del equipo. Tómalas con otro celular o con la cámara del computador, sin funda y con buena luz.
+      </p>
+      {state.status === "error" && state.message && (
+        <p className="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700" role="alert">
+          {state.message}
+        </p>
+      )}
+      <button
+        type="submit"
+        disabled={pending}
+        className="mt-6 inline-flex min-h-12 items-center gap-2 rounded-full bg-brand px-6 text-sm font-bold text-ink hover:opacity-90 disabled:cursor-wait disabled:opacity-60"
+      >
+        {pending ? <LoaderCircle className="size-4 animate-spin" /> : <Check className="size-4" />}
+        Comenzar inspección
+      </button>
+    </form>
+  );
 }
 
 /* ------------------------------------------------------------------ */
@@ -216,9 +251,11 @@ function SlotBoard({
       <ProgressHeader cotizacionId={cotizacionId} inspeccion={inspeccion} />
 
       <p className={`${panel} px-4 py-3 text-xs leading-5 text-ink-muted`}>
-        {actor === "CANAL"
-          ? "Captura las fotos con el dispositivo del cliente o el tuyo. "
-          : "Puedes usar el celular o la webcam del computador. "}
+        {inspeccion.carroceria === "CELULAR"
+          ? "Usa otro celular o la webcam del computador para fotografiar el equipo. "
+          : actor === "CANAL"
+            ? "Captura las fotos con el dispositivo del cliente o el tuyo. "
+            : "Puedes usar el celular o la webcam del computador. "}
         La inspección es informativa: no cambia el estado de la {actor === "CANAL" ? "Orden de Emisión" : "cotización"} ni bloquea la emisión.
       </p>
 
@@ -322,6 +359,7 @@ function ProgressHeader({ cotizacionId, inspeccion }: { cotizacionId: string; in
       </div>
 
       <div className="mt-4 flex flex-wrap items-center gap-3 text-sm">
+        {inspeccion.carroceria !== "CELULAR" && <>
         <span className="text-ink-muted">
           Carrocería: <strong className="text-ink">{CARROCERIA_LABELS[inspeccion.carroceria]}</strong>
         </span>
@@ -380,6 +418,7 @@ function ProgressHeader({ cotizacionId, inspeccion }: { cotizacionId: string; in
             </button>
           </form>
         )}
+        </>}
 
         <form
           action={deleteAction}

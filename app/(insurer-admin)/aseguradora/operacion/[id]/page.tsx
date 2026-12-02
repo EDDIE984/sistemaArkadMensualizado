@@ -28,7 +28,7 @@ export default async function RecalculateQuote({ params }: { params: Promise<{ i
 
   const [formData, { data: vehicle }, { data: coverages }] = await Promise.all([
     getQuoteFormData(quote.cliente_id, quote.canal_id ? { insurerId: quote.aseguradora_id, channelId: quote.canal_id } : undefined),
-    db.from("vehiculo").select("tipo_vehiculo_id,marca,modelo,anio,color,valor_asegurado,estado_vh,uso,placa").eq("id", quote.vehiculo_id).single(),
+    db.from("vehiculo").select("tipo_vehiculo_id,marca,modelo,anio,color,valor_asegurado,estado_vh,uso,placa,tipo_bien,imei").eq("id", quote.vehiculo_id).single(),
     db.from("cotizacion_cobertura").select("producto_cobertura_id").eq("cotizacion_id", id),
   ]);
   if (!vehicle) notFound();
@@ -39,6 +39,7 @@ export default async function RecalculateQuote({ params }: { params: Promise<{ i
     origen: quote.origen,
     productId: quote.producto_id,
     vehicle: {
+      kind: vehicle.tipo_bien,
       typeId: vehicle.tipo_vehiculo_id,
       brand: vehicle.marca,
       model: vehicle.modelo,
@@ -48,6 +49,7 @@ export default async function RecalculateQuote({ params }: { params: Promise<{ i
       status: vehicle.estado_vh,
       use: vehicle.uso,
       plate: vehicle.placa,
+      imei: vehicle.imei,
     },
     coverageIds: (coverages ?? []).map((c) => c.producto_cobertura_id),
     durationYears: String(quote.anios_vigencia),
@@ -62,7 +64,7 @@ export default async function RecalculateQuote({ params }: { params: Promise<{ i
       <p className="mt-4 text-xs font-bold uppercase tracking-wider text-brand-text/80">Cotización pendiente</p>
       <h1 className="mt-2 text-4xl font-bold tracking-[-0.035em]">Editar y recalcular</h1>
       <p className="mt-2 text-sm text-ink-muted">
-        Ajusta producto, vehículo, coberturas, años y fecha de inicio de vigencia. Al recalcular se re-corre el motor con la
+        Ajusta producto, {vehicle.tipo_bien === "CELULAR" ? "equipo" : "vehículo"}, coberturas, años y fecha de inicio de vigencia. Al recalcular se re-corre el motor con la
         parametrización vigente del producto (incluida la comisión del canal) y se reemplaza el cronograma. La cotización sigue pendiente.
       </p>
       <QuoteWizard data={formData} mode="edit" quoteId={quote.id} initial={initial} />

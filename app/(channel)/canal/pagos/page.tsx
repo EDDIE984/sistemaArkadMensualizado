@@ -44,7 +44,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<Par
     page = Math.min(Math.max(1, Number.isSafeInteger(Number(params.page)) ? Number(params.page) : 1), Math.max(1, Math.ceil(summary.total / PAGE_SIZE)));
     const result = await getDbPool().query<PaymentRow>(
       `select t.id, po.id as policy_id, po.numero_poliza as policy, po.fecha_emision::text as issued, cl.nombre_razon_social as client, cl.identificacion as identification,
-        v.placa as plate, p.nombre as product, t.numero_cuota as installment, t.fecha_vencimiento::text as due,
+        coalesce(v.tipo_bien, 'VEHICULO') as kind, coalesce(v.imei, v.placa) as plate, p.nombre as product, t.numero_cuota as installment, t.fecha_vencimiento::text as due,
         t.monto::text as amount, greatest(t.monto - payments.paid,0)::text as balance,
         case when t.estado = 'PAGADO' then 'PAGADO' when t.fecha_vencimiento < $6::date then 'VENCIDO' else 'PENDIENTE' end as status,
         (select max(pa.fecha_pago)::text from pago pa where pa.cobranza_id = t.id and pa.estado = 'REGISTRADO') as paid_on,

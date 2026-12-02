@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, ChevronRight, Minus, type LucideIcon } from "lucide-react";
+import { BranchPill } from "@/components/policy/branch-pill";
 import type { ExpiringPolicy } from "@/lib/channel/summary";
 
 export function Kpi({ icon: Icon, label, value, delta: change, hint, href, accent, tone }: {
@@ -38,8 +39,8 @@ export function Stat({ label, value }: { label: string; value: string }) {
 }
 
 export function ExpiringTable({ rows, detailHref, showChannel = false }: { rows: ExpiringPolicy[]; detailHref?: string; showChannel?: boolean }) {
-  if (!rows.length) return <p className="mt-4 rounded-xl border border-line bg-surface-muted px-4 py-6 text-center text-sm text-ink-muted">Ningún vehículo vence en esta ventana.</p>;
-  const headings = ["Cliente", "Contacto", "Vehículo", "Placa", "Producto", ...(showChannel ? ["Canal"] : []), "Póliza", "Fin de vigencia", "Días"];
+  if (!rows.length) return <p className="mt-4 rounded-xl border border-line bg-surface-muted px-4 py-6 text-center text-sm text-ink-muted">Ninguna póliza vence en esta ventana.</p>;
+  const headings = ["Cliente", "Contacto", "Bien", "Placa / IMEI", "Producto", ...(showChannel ? ["Canal"] : []), "Póliza", "Fin de vigencia", "Días"];
   return <div className="mt-4 overflow-x-auto rounded-2xl border border-line">
     <table className="w-full min-w-[820px] text-left text-xs">
       <thead className="bg-surface-muted text-[9.5px] font-bold uppercase tracking-[0.1em] text-ink-subtle"><tr>{headings.map((heading) => <th key={heading} className="px-3 py-2.5">{heading}</th>)}{detailHref && <th className="px-3 py-2.5"><span className="sr-only">Detalle</span></th>}</tr></thead>
@@ -48,8 +49,8 @@ export function ExpiringTable({ rows, detailHref, showChannel = false }: { rows:
           <td className="px-3 py-2.5"><p className="font-semibold text-ink">{row.client}</p><p className="text-ink-subtle">{row.identification}</p></td>
           <td className="px-3 py-2.5 text-ink-muted"><p>{row.phone ?? "—"}</p><p className="truncate">{row.email ?? ""}</p></td>
           <td className="px-3 py-2.5 text-ink-muted">{row.brand} {row.model}</td>
-          <td className="px-3 py-2.5 font-semibold uppercase tracking-wider">{row.plate ?? "—"}</td>
-          <td className="px-3 py-2.5 text-ink-muted">{row.product}</td>
+          <td className="px-3 py-2.5 font-semibold uppercase tracking-wider">{row.imei ?? row.plate ?? "—"}</td>
+          <td className="px-3 py-2.5 text-ink-muted"><p className="mb-1">{row.product}</p><BranchPill kind={row.kind} /></td>
           {showChannel && <td className="px-3 py-2.5 text-ink-muted">{row.channel ?? "—"}</td>}
           <td className="px-3 py-2.5 text-ink-muted">{row.policy}</td>
           <td className="px-3 py-2.5 font-semibold">{day(row.end)}</td>

@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { BadgeCheck, CreditCard, LoaderCircle, RefreshCw, Undo2 } from "lucide-react";
+import { BranchPill } from "@/components/policy/branch-pill";
 import { saveReconciliation } from "@/app/actions/insurer-payments";
 import { methodLabel, type InsurerPaymentFilters, type InsurerPaymentRow, type InsurerPaymentSummary, type ReconcileInput, type ReconcileResult } from "@/lib/insurer/payment-types";
 
@@ -90,8 +91,8 @@ export function InsurerPaymentsTable({ rows, summary, filters }: { rows: Insurer
           return <tr key={r.id} className={checked ? "bg-brand/5" : "hover:bg-surface-muted/50"}>
             <td className="px-3 py-3"><label className="flex size-11 cursor-pointer items-center justify-center"><input type="checkbox" aria-label={`Seleccionar pago de ${r.client}, póliza ${r.policy}, cuota ${r.installment}`} checked={checked} disabled={pending} onChange={() => toggle(r)} className="size-4 accent-ink" /></label></td>
             <td className="px-3 py-4"><p className="font-semibold">{day(r.paidOn)}</p><p className="mt-1 text-xs text-ink-subtle">{r.registeredBy ?? "—"}</p></td>
-            <td className="px-3 py-4"><p className="font-semibold">{r.client}</p><p className="mt-1 text-xs text-ink-subtle">{r.identification || "Sin identificación"}</p><p className="mt-1 text-xs text-ink-muted">Póliza {r.policy}{r.plate && ` · ${r.plate.toUpperCase()}`}</p></td>
-            <td className="px-3 py-4"><p>{r.product}</p><p className="mt-1 text-xs text-ink-subtle">{r.channel ?? "—"}</p></td>
+            <td className="px-3 py-4"><p className="font-semibold">{r.client}</p><p className="mt-1 text-xs text-ink-subtle">{r.identification || "Sin identificación"}</p><p className="mt-1 text-xs text-ink-muted">Póliza {r.policy}{(r.imei ?? r.plate) && ` · ${r.imei ? `IMEI ${r.imei}` : r.plate!.toUpperCase()}`}</p></td>
+            <td className="px-3 py-4"><p>{r.product}</p><p className="mb-1.5 mt-1 text-xs text-ink-subtle">{r.channel ?? "—"}</p><BranchPill kind={r.kind} /></td>
             <td className="px-3 py-4"><p className="font-semibold">Cuota {r.installment}</p><p className="mt-1 text-xs text-ink-subtle">Vence {day(r.due)}</p></td>
             <td className="px-3 py-4 text-right font-bold tabular-nums">{money(r.amount)}</td>
             <td className="px-3 py-4"><p>{methodLabel(r.method)}</p><p className="mt-1 max-w-48 break-words text-xs text-ink-subtle">{r.reference || "Sin referencia"}</p></td>

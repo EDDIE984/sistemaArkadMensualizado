@@ -19,6 +19,10 @@ export const DANO_TIPOS = [
 export const SEVERIDADES = ["LEVE", "MODERADA", "GRAVE"] as const;
 export const ACCIONES = ["PULIR", "PINTAR", "REPARAR", "REEMPLAZAR", "REVISAR"] as const;
 
+// Los que aplican a un celular (subconjunto de los dominios de la BD).
+export const DANO_TIPOS_CELULAR = DANO_TIPOS.filter((tipo) => tipo !== "PINTURA_SALTADA" && tipo !== "LLANTA");
+export const ACCIONES_CELULAR = ACCIONES.filter((accion) => accion !== "PULIR" && accion !== "PINTAR");
+
 export type DanoTipo = (typeof DANO_TIPOS)[number];
 export type Severidad = (typeof SEVERIDADES)[number];
 export type AccionRecomendada = (typeof ACCIONES)[number];

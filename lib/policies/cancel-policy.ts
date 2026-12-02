@@ -23,6 +23,7 @@ export type CancellationPreview = {
   policyNumber: string;
   client: string;
   identification: string | null;
+  /** Placa del vehículo o IMEI del equipo. */
   plate: string | null;
   product: string;
   issuedOn: string;
@@ -68,10 +69,10 @@ async function resolveCancellation(conn: Queryable, channelId: string, input: Ca
 
   const policy = await conn.query<{
     id: string; numero_poliza: string; estado: string; fecha_emision: string; cotizacion_id: string;
-    cliente: string; identificacion: string | null; placa: string | null; producto: string;
+    cliente: string; identificacion: string | null; placa_imei: string | null; producto: string;
   }>(
     `select po.id, po.numero_poliza, po.estado, po.fecha_emision::text, po.cotizacion_id,
-            cl.nombre_razon_social as cliente, cl.identificacion, v.placa, p.nombre as producto
+            cl.nombre_razon_social as cliente, cl.identificacion, coalesce(v.imei, v.placa) as placa_imei, p.nombre as producto
      from poliza po
      join cotizacion c on c.id = po.cotizacion_id
      join cliente cl on cl.id = c.cliente_id
@@ -123,7 +124,7 @@ async function resolveCancellation(conn: Queryable, channelId: string, input: Ca
     policyNumber: po.numero_poliza,
     client: po.cliente,
     identification: po.identificacion,
-    plate: po.placa,
+    plate: po.placa_imei,
     product: po.producto,
     issuedOn: po.fecha_emision,
     month,
@@ -203,7 +204,7 @@ export async function cancelPolicy(input: CancellationInput) {
   }
 }
 
-/** Pólizas del canal que coinciden con cédula + placa + producto (clave de la plantilla Excel). */
+/** Pólizas del canal que coinciden con cédula + placa o IMEI + producto (clave de la plantilla Excel). */
 export async function findPoliciesForCancellation(conn: Queryable, channelId: string, key: { identification: string; plate: string; productId: string }) {
   const { rows } = await conn.query<{ id: string; numero_poliza: string; estado: string }>(
     `select po.id, po.numero_poliza, po.estado
@@ -212,7 +213,7 @@ export async function findPoliciesForCancellation(conn: Queryable, channelId: st
      join cliente cl on cl.id = c.cliente_id
      join vehiculo v on v.id = c.vehiculo_id
      where c.canal_id = $1 and c.producto_id = $2 and cl.identificacion = $3
-       and upper(regexp_replace(coalesce(v.placa, ''), '[^A-Za-z0-9]', '', 'g')) = $4
+       and upper(regexp_replace(coalesce(v.imei, v.placa, ''), '[^A-Za-z0-9]', '', 'g')) = $4
      order by po.fecha_emision desc`,
     [channelId, key.productId, key.identification, key.plate.replace(/[^a-z0-9]/gi, "").toUpperCase()],
   );

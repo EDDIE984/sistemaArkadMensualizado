@@ -3,6 +3,7 @@ import "server-only";
 import { z } from "zod";
 import { getDbPool } from "@/lib/db/pool";
 import type { SummaryScope } from "@/lib/channel/summary";
+import type { AssetKind, Branch } from "@/lib/quotes/branch";
 
 /*
  * Pólizas emitidas de la aseguradora. Alcance como el Resumen: canal dueño del
@@ -22,7 +23,7 @@ export type PolicyFilters = z.infer<typeof policyFiltersSchema>;
 
 type Scope = SummaryScope & { insurerId: string };
 
-/** $1 aseguradora, $2 canal, $3 productos, $4/$5 emisión, $6 estado, $7 texto, $8 placa. */
+/** $1 aseguradora, $2 canal, $3 productos, $4/$5 emisión, $6 estado, $7 texto, $8 placa o IMEI. */
 function policyScope(scope: Scope, f: PolicyFilters) {
   const plate = f.q.replace(/[^A-Za-z0-9]/g, "");
   const values = [scope.insurerId, scope.channelId, scope.productIds, f.from, f.to, f.status, f.q ? `%${f.q}%` : null, plate ? `%${plate}%` : null];
@@ -49,22 +50,22 @@ function policyScope(scope: Scope, f: PolicyFilters) {
       and ($7::text is null
         or cl.nombre_razon_social ilike $7 or cl.identificacion ilike $7 or po.numero_poliza ilike $7
         or v.marca ilike $7 or v.modelo ilike $7 or concat_ws(' ', v.marca, v.modelo) ilike $7
-        or ($8::text is not null and regexp_replace(coalesce(v.placa, ''), '[^A-Za-z0-9]', '', 'g') ilike $8))`;
+        or ($8::text is not null and (regexp_replace(coalesce(v.placa, ''), '[^A-Za-z0-9]', '', 'g') ilike $8 or v.imei ilike $8)))`;
   return { from, values };
 }
 
 export type PolicyRow = {
   quoteId: string; policy: string; status: string; issued: string; start: string; end: string;
   client: string; identification: string | null; email: string | null; phone: string | null; city: string | null;
-  brand: string; model: string; year: number | null; color: string | null; plate: string | null; insuredValue: number; use: string | null;
-  product: string; channel: string | null; years: number; riskLevel: number; rate: number; monthly: number;
+  kind: AssetKind; brand: string; model: string; year: number | null; color: string | null; plate: string | null; imei: string | null; insuredValue: number; use: string | null;
+  product: string; channel: string | null; years: number; riskLevel: number | null; rate: number; monthly: number;
   installments: number; paid: number; overdue: number; billed: number; paidAmount: number;
 };
 
 const COLUMNS = `c.id as "quoteId", po.numero_poliza as policy, po.estado as status, po.fecha_emision::text as issued,
   po.fecha_inicio_vigencia::text as start, po.fecha_fin_vigencia::text as "end",
   cl.nombre_razon_social as client, cl.identificacion as identification, cl.email, cl.telefono as phone, ci.nombre as city,
-  v.marca as brand, v.modelo as model, v.anio as year, v.color, v.placa as plate, v.valor_asegurado::float as "insuredValue", v.uso as use,
+  v.tipo_bien as kind, v.marca as brand, v.modelo as model, v.anio as year, v.color, v.placa as plate, v.imei, v.valor_asegurado::float as "insuredValue", v.uso as use,
   p.nombre as product, ch.nombre as channel, c.anios_vigencia as years, c.nivel_riesgo as "riskLevel", c.tasa_promedio::float as rate,
   c.cuota_fija_mensual::float as monthly, k.installments, k.paid, k.overdue, k.billed, k."paidAmount"`;
 const ORDER = `order by po.fecha_emision desc, po.numero_poliza desc`;
@@ -102,7 +103,7 @@ export async function getPoliciesForExport(scope: Scope, f: PolicyFilters) {
   const [conditions, installments] = await Promise.all([
     db.query<PolicyCoverageText>(
       `select c.id as "quoteId",
-         coalesce((select string_agg(cb.nombre || coalesce(' (' || coalesce(cc.valor_aplicado, pc.valor_o_porcentaje)::text || ')', ''), '; ' order by pc.orden, cb.nombre)
+         coalesce((select string_agg(cb.nombre || coalesce(' (' || coalesce(cc.condicion_aplicada, coalesce(cc.valor_aplicado, pc.valor_o_porcentaje)::text) || ')', ''), '; ' order by pc.orden, cb.nombre)
            from cotizacion_cobertura cc join producto_cobertura pc on pc.id = cc.producto_cobertura_id join cobertura_base cb on cb.id = pc.cobertura_base_id
            where cc.cotizacion_id = c.id), '') as coverages,
          coalesce((select string_agg(dbs.nombre || ': ' || cd.valor_aplicado::text || case when dbs.tipo_calculo = 'PORCENTAJE' then ' %' else ' USD' end
@@ -144,9 +145,10 @@ export function readPolicyFilters(get: (key: string) => string | undefined) {
   return { filters: parsed.success ? parsed.data : defaults, valid: parsed.success };
 }
 
-/** Query de los filtros vigentes, con canal y productos ya validados. */
-export function policiesQuery(f: PolicyFilters, channelId: string | null, productIds: string[], extra: Record<string, string> = {}) {
+/** Query de los filtros vigentes, con ramo, canal y productos ya validados. */
+export function policiesQuery(f: PolicyFilters, branch: Branch | null, channelId: string | null, productIds: string[], extra: Record<string, string> = {}) {
   const query = new URLSearchParams({ desde: f.from, hasta: f.to, estado: f.status, ...(f.q ? { q: f.q } : {}), ...extra });
+  if (branch) query.set("ramo", branch);
   if (channelId) query.set("canal", channelId);
   productIds.forEach((id) => query.append("productos", id));
   return query.toString();

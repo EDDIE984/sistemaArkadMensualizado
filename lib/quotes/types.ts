@@ -1,5 +1,8 @@
+import type { AssetKind, Branch } from "@/lib/quotes/branch";
+
 export type QuoteProductOption = {
   id: string;
+  branch: Branch;
   name: string;
   insurerName: string;
   vehicleTypes: { id: string; description: string }[];
@@ -10,6 +13,7 @@ export type QuoteProductOption = {
 
 export type ExistingVehicle = {
   id: string;
+  kind: AssetKind;
   typeId: string | null;
   brand: string;
   model: string;
@@ -17,8 +21,9 @@ export type ExistingVehicle = {
   color: string | null;
   insuredValue: number;
   status: "NUEVO" | "USADO";
-  use: "COMERCIAL" | "PARTICULAR" | "CORPORATIVO";
+  use: "COMERCIAL" | "PARTICULAR" | "CORPORATIVO" | null;
   plate: string | null;
+  imei: string | null;
 };
 
 export type QuoteFormData = {

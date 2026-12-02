@@ -1,6 +1,7 @@
 import "server-only";
 
 import { getDbPool } from "@/lib/db/pool";
+import type { AssetKind } from "@/lib/quotes/branch";
 
 /*
  * Resúmenes de canal y aseguradora. El alcance siempre sigue al canal dueño
@@ -71,7 +72,7 @@ export function previousPeriod(period: Period): Period {
 }
 
 export type SummaryProduct = {
-  id: string; name: string; insurer: string; channel: string | null; vehicles: number; policies: number; clients: number;
+  id: string; name: string; branch: string; insurer: string; channel: string | null; vehicles: number; policies: number; clients: number;
   net: number; total: number; commission: number;
 };
 export type SummaryMonth = { month: string; vehicles: number; commission: number };
@@ -122,11 +123,13 @@ export async function getSummary(scope: SummaryScope, period: Period, expiry: Pe
          from production group by producto_id
        ),
        iss as (select producto_id, count(*)::int as vehicles from issued group by producto_id)
-       select p.id, p.nombre as name, a.nombre_comercial as insurer, ch.nombre as channel,
+       select p.id, p.nombre as name, rb.nombre as branch, a.nombre_comercial as insurer, ch.nombre as channel,
               coalesce(iss.vehicles, 0)::int as vehicles, coalesce(prod.policies, 0)::int as policies,
               coalesce(prod.clients, 0)::int as clients, coalesce(prod.net, 0)::float as net,
               coalesce(prod.total, 0)::float as total, coalesce(prod.commission, 0)::float as commission
        from producto p
+       join aseguradora_ramo ar on ar.id = p.aseguradora_ramo_id
+       join ramo_base rb on rb.id = ar.ramo_base_id
        join aseguradora a on a.id = p.aseguradora_id
        left join canal ch on ch.id = p.canal_id
        left join prod on prod.producto_id = p.id
@@ -200,14 +203,14 @@ export async function getSummary(scope: SummaryScope, period: Period, expiry: Pe
 
 export type ExpiringPolicy = {
   quoteId: string; client: string; identification: string | null; phone: string | null; email: string | null;
-  brand: string; model: string; plate: string | null; product: string; channel: string | null; policy: string; end: string; days: number;
+  kind: AssetKind; brand: string; model: string; plate: string | null; imei: string | null; product: string; channel: string | null; policy: string; end: string; days: number;
 };
 
 /** Pólizas vigentes del alcance que vencen dentro de la ventana. */
 export async function getExpiring(scope: SummaryScope, window: Period): Promise<ExpiringPolicy[]> {
   const { rows } = await getDbPool().query<ExpiringPolicy>(
     `select c.id as "quoteId", cl.nombre_razon_social as client, cl.identificacion as identification, cl.telefono as phone, cl.email,
-            v.marca as brand, v.modelo as model, v.placa as plate, p.nombre as product, ch.nombre as channel, po.numero_poliza as policy,
+            v.tipo_bien as kind, v.marca as brand, v.modelo as model, v.placa as plate, v.imei, p.nombre as product, ch.nombre as channel, po.numero_poliza as policy,
             po.fecha_fin_vigencia::text as "end", (po.fecha_fin_vigencia - ${TZ_TODAY})::int as days
      from poliza po
      join cotizacion c on c.id = po.cotizacion_id
@@ -224,7 +227,7 @@ export async function getExpiring(scope: SummaryScope, window: Period): Promise<
 
 export type ProductionDetail = {
   client: string; identification: string | null; email: string | null; phone: string | null; city: string | null;
-  brand: string; model: string; year: number | null; color: string | null; plate: string | null; insuredValue: number;
+  kind: AssetKind; brand: string; model: string; year: number | null; color: string | null; plate: string | null; imei: string | null; insuredValue: number;
   product: string; insurer: string; channel: string | null; policy: string; issued: string; start: string; end: string; installments: number;
   net: number; superBancos: number; seguroCampesino: number; derechosEmision: number;
   subtotal: number; iva: number; total: number; commission: number;
@@ -242,7 +245,7 @@ export async function getProductionDetail(scope: SummaryScope, period: Period): 
        from production group by poliza_id, cliente_id, producto_id, vehiculo_id, channel_id
      )
      select cl.nombre_razon_social as client, cl.identificacion as identification, cl.email, cl.telefono as phone, ci.nombre as city,
-            v.marca as brand, v.modelo as model, v.anio as year, v.color, v.placa as plate, v.valor_asegurado::float as "insuredValue",
+            v.tipo_bien as kind, v.marca as brand, v.modelo as model, v.anio as year, v.color, v.placa as plate, v.imei, v.valor_asegurado::float as "insuredValue",
             pr.nombre as product, a.nombre_comercial as insurer, ch.nombre as channel, po.numero_poliza as policy,
             po.fecha_emision::text as issued, po.fecha_inicio_vigencia::text as start, po.fecha_fin_vigencia::text as "end",
             x.installments, x.net, x."superBancos", x."seguroCampesino", x."derechosEmision", x.subtotal, x.iva, x.total, x.commission

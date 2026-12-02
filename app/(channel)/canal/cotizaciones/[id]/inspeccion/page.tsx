@@ -15,13 +15,14 @@ export default async function InspeccionPage({ params }: PageProps<"/canal/cotiz
 
   const { data: quote } = await createAdminClient()
     .from("cotizacion")
-    .select("id,vehiculo(marca,modelo,anio)")
+    .select("id,vehiculo(tipo_bien,marca,modelo,anio)")
     .eq("id", id)
     .eq("canal_id", session.channelId!)
     .maybeSingle();
   if (!quote) redirect("/canal/cotizaciones");
 
   const vehicle = Array.isArray(quote.vehiculo) ? quote.vehiculo[0] : quote.vehiculo;
+  const phone = vehicle?.tipo_bien === "CELULAR";
   const inspeccion = await loadInspeccionForCotizacion(id);
 
   return (
@@ -34,13 +35,13 @@ export default async function InspeccionPage({ params }: PageProps<"/canal/cotiz
       </Link>
       <h1 className="mt-4 text-[32px] font-bold tracking-[-0.035em] sm:text-[40px]">Inspección con IA</h1>
       <p className="mt-2 max-w-2xl text-sm text-ink-muted">
-        Captura las fotos del vehículo siguiendo la guía de cada toma. Puedes repetir o eliminar cualquier foto.
+        Captura las fotos {phone ? "del equipo" : "del vehículo"} siguiendo la guía de cada toma. Puedes repetir o eliminar cualquier foto.
       </p>
       <div className="mt-7">
         <InspeccionWorkspace
           cotizacionId={id}
           actor="CANAL"
-          vehiculo={{ marca: vehicle?.marca ?? null, modelo: vehicle?.modelo ?? null, anio: vehicle?.anio ?? null }}
+          vehiculo={{ kind: phone ? "CELULAR" : "VEHICULO", marca: vehicle?.marca ?? null, modelo: vehicle?.modelo ?? null, anio: vehicle?.anio ?? null }}
           inspeccion={inspeccion}
         />
       </div>

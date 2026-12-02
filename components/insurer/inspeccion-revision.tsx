@@ -25,7 +25,7 @@ const panel = "rounded-2xl border border-line bg-surface-muted backdrop-blur";
 const TABS = ["coche", "danos", "originales", "ia"] as const;
 type Tab = (typeof TABS)[number];
 const TAB_LABEL: Record<Tab, string> = {
-  coche: "Detalles del coche",
+  coche: "Detalles del bien",
   danos: "Daños",
   originales: "Imágenes originales",
   ia: "Imágenes IA",
@@ -273,7 +273,7 @@ export function InspeccionRevision({ view }: { view: InspeccionRevisionView }) {
   );
 }
 
-/* ---------------- Tab: Detalles del coche ---------------- */
+/* ---------------- Tab: Detalles del bien ---------------- */
 
 function Info({ label, value }: { label: string; value: string }) {
   return (
@@ -286,20 +286,21 @@ function Info({ label, value }: { label: string; value: string }) {
 
 function TabCoche({ view }: { view: InspeccionRevisionView }) {
   const v = view.vehiculo;
+  const phone = v.kind === "CELULAR";
   const c = view.cliente;
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <div className="grid gap-3">
-        <p className="text-xs font-bold uppercase tracking-wider text-brand-text/80">Vehículo</p>
+        <p className="text-xs font-bold uppercase tracking-wider text-brand-text/80">{phone ? "Equipo" : "Vehículo"}</p>
         <div className="grid gap-2 sm:grid-cols-2">
-          <Info label="Placa" value={v.placa ?? "—"} />
+          <Info label={phone ? "IMEI" : "Placa"} value={(phone ? v.imei : v.placa) ?? "—"} />
           <Info label="Marca / Modelo" value={`${v.marca} ${v.modelo}`.trim()} />
-          <Info label="Año" value={v.anio ? String(v.anio) : "—"} />
+          {!phone && <Info label="Año" value={v.anio ? String(v.anio) : "—"} />}
           <Info label="Color" value={title(v.color ?? "")} />
           <Info label="Valor asegurado" value={money(v.valorAsegurado)} />
-          <Info label="Estado / Uso" value={`${title(v.estadoVh)} · ${title(v.uso)}`} />
-          <Info label="Número de chasis" value="No registrado" />
-          <Info label="Carrocería (inspección)" value={CARROCERIA_LABELS[view.carroceria]} />
+          <Info label={phone ? "Estado" : "Estado / Uso"} value={phone ? title(v.estadoVh) : `${title(v.estadoVh)} · ${title(v.uso)}`} />
+          {!phone && <Info label="Número de chasis" value="No registrado" />}
+          {!phone && <Info label="Carrocería (inspección)" value={CARROCERIA_LABELS[view.carroceria]} />}
         </div>
 
         <p className="mt-2 text-xs font-bold uppercase tracking-wider text-brand-text/80">Cliente</p>

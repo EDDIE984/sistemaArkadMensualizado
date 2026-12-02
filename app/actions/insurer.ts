@@ -8,6 +8,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { hashPassword } from "@/lib/auth/crypto";
 import { emitPolicy as runEmitPolicy, PolicyEmissionError } from "@/lib/policies/emit-policy";
 import { createSelfServiceQuote, QuoteConfigurationError } from "@/lib/quotes/create-quote";
+import { assetErrors, assetInput, assetShape, readAsset } from "@/lib/quotes/branch";
 import type { InsurerActionState } from "@/lib/insurer/action-state";
 import type { QuoteActionState } from "@/lib/quotes/types";
 
@@ -57,11 +58,28 @@ export async function saveProduct(_: InsurerActionState, formData: FormData): Pr
     db.from("aseguradora_ramo").select("id").eq("id", parsed.data.branchId).eq("aseguradora_id", session.insurerId!).eq("activo", true).maybeSingle(),
   ]);
   if (!channel || !branch) return failure("El canal o ramo no pertenece a tu aseguradora o está inactivo.");
+  let branchChanged = false;
+  if (parsed.data.id) {
+    // Las cotizaciones guardan el bien y la tasa de su ramo: con cotizaciones el ramo ya no se cambia.
+    const { data: current, error: currentError } = await db.from("producto").select("aseguradora_ramo_id").eq("id", parsed.data.id).eq("aseguradora_id", session.insurerId!).maybeSingle();
+    if (currentError || !current) return failure("No pudimos guardar el producto.");
+    branchChanged = current.aseguradora_ramo_id !== branch.id;
+    if (branchChanged) {
+      const { data: quoted, error: quotedError } = await db.from("cotizacion").select("id").eq("producto_id", parsed.data.id).limit(1);
+      if (quotedError) return failure("No pudimos guardar el producto.");
+      if (quoted.length) return failure("Este producto ya tiene cotizaciones; no se puede cambiar su ramo. Crea otro producto.");
+    }
+  }
   const values = { aseguradora_id: session.insurerId!, canal_id: channel.id, aseguradora_ramo_id: branch.id, nombre: parsed.data.name, aplica_todas_ciudades: parsed.data.allCities, comision_canal_pct: Math.round(parsed.data.commission * 100) / 10000 }; // UI captura % (12) → se guarda fracción 0..1 (0.12)
   const result = parsed.data.id
     ? await db.from("producto").update(values).eq("id", parsed.data.id).eq("aseguradora_id", session.insurerId!).select("id").maybeSingle()
     : await db.from("producto").insert(values).select("id").single();
   if (result.error) return failure("No pudimos guardar el producto.");
+  if (branchChanged) {
+    // Las coberturas del ramo anterior no aplican al nuevo; en celulares entrarían al paquete cerrado.
+    const { error } = await db.from("producto_cobertura").update({ activo: false }).eq("producto_id", parsed.data.id!);
+    if (error) return failure("El ramo cambió, pero no pudimos desactivar las coberturas anteriores. Desmárcalas en la configuración del producto.");
+  }
   revalidatePath("/aseguradora/productos");
   // Producto nuevo: entra directo a su configuración.
   if (!parsed.data.id && result.data) redirect(`/aseguradora/productos/${result.data.id}`);
@@ -94,18 +112,12 @@ export async function emitPolicy(_: InsurerActionState, formData: FormData): Pro
 const recalcSchema = z.object({
   quoteId: z.string().uuid(),
   productId: z.string().uuid("Selecciona un producto."),
-  vehicleTypeId: z.string().uuid("Selecciona el tipo de vehículo."),
-  brand: z.string().trim().min(1, "Indica la marca.").max(80),
-  model: z.string().trim().min(1, "Indica el modelo.").max(80),
-  year: z.coerce.number().int().min(1950).max(new Date().getFullYear() + 1),
-  color: z.string().trim().min(1, "Indica el color.").max(50),
-  insuredValue: z.coerce.number().positive().max(5_000_000),
-  vehicleStatus: z.enum(["NUEVO", "USADO"]),
-  use: z.enum(["COMERCIAL", "PARTICULAR", "CORPORATIVO"]),
-  plate: z.string().trim().max(15).optional(),
+  ...assetShape,
   durationYears: z.coerce.number().int().min(1).max(5),
   startDate: z.string().date().optional().or(z.literal("")),
   coverageIds: z.array(z.string().uuid()).min(1, "Selecciona al menos una cobertura."),
+}).superRefine((data, context) => {
+  for (const [field, message] of assetErrors(data)) context.addIssue({ code: "custom", path: [field], message });
 });
 
 export async function recalculateQuote(_: QuoteActionState, formData: FormData): Promise<QuoteActionState> {
@@ -113,15 +125,7 @@ export async function recalculateQuote(_: QuoteActionState, formData: FormData):
   const parsed = recalcSchema.safeParse({
     quoteId: formData.get("quoteId"),
     productId: formData.get("productId"),
-    vehicleTypeId: formData.get("vehicleTypeId"),
-    brand: formData.get("brand") || "",
-    model: formData.get("model") || "",
-    year: formData.get("year") || undefined,
-    color: formData.get("color") || "",
-    insuredValue: formData.get("insuredValue") || undefined,
-    vehicleStatus: formData.get("vehicleStatus") || undefined,
-    use: formData.get("use") || undefined,
-    plate: formData.get("plate") || "",
+    ...readAsset(formData),
     durationYears: formData.get("durationYears"),
     startDate: formData.get("startDate") || "",
     coverageIds: formData.getAll("coverageIds"),
@@ -134,15 +138,7 @@ export async function recalculateQuote(_: QuoteActionState, formData: FormData):
     await createSelfServiceQuote({
       clientId: "",
       productId: parsed.data.productId,
-      vehicleTypeId: parsed.data.vehicleTypeId,
-      brand: parsed.data.brand,
-      model: parsed.data.model,
-      year: parsed.data.year,
-      color: parsed.data.color,
-      insuredValue: parsed.data.insuredValue,
-      vehicleStatus: parsed.data.vehicleStatus,
-      use: parsed.data.use,
-      plate: parsed.data.plate,
+      ...assetInput(parsed.data),
       durationYears: parsed.data.durationYears,
       coverageIds: [...new Set(parsed.data.coverageIds)],
       coverageStartDate: parsed.data.startDate || undefined,
@@ -217,6 +213,50 @@ export async function saveMonthlyParameters(_: InsurerActionState, formData: For
   if (error) return failure("No pudimos guardar los parámetros mensuales."); revalidateProduct(parsed.data.productId); return success("Parámetros mensuales guardados.");
 }
 
+/** Tasa única mensual de Asistencia Celular. La pantalla captura % (0,48) y se guarda como fracción (0.0048). */
+export async function saveProductRate(_: InsurerActionState, formData: FormData): Promise<InsurerActionState> {
+  const session = await requireInsurerAdmin();
+  const parsed = z.object({ productId: z.string().uuid(), rate: z.coerce.number().positive("La tasa debe ser mayor a 0.").max(100) }).safeParse({ productId: formData.get("productId"), rate: formData.get("rate") });
+  if (!parsed.success) return failure(parsed.error.issues[0]?.message ?? "Revisa la tasa.");
+  const product = await productBranch(parsed.data.productId, session.insurerId!);
+  if (product?.name !== "ASISTENCIA_CELULAR") return failure("La tasa mensual solo aplica a productos de Asistencia Celular.");
+  const { error } = await createAdminClient().from("producto").update({ tasa_mensual: Math.round(parsed.data.rate * 10000) / 1000000 }).eq("id", parsed.data.productId).eq("aseguradora_id", session.insurerId!);
+  if (error) return failure("No pudimos guardar la tasa."); revalidateProduct(parsed.data.productId); return success("Tasa del producto guardada.");
+}
+
+/** Coberturas del producto: las marcadas quedan activas y las demás se desactivan (no se borran: las cotizaciones las referencian). */
+export async function saveProductCoverages(_: InsurerActionState, formData: FormData): Promise<InsurerActionState> {
+  const session = await requireInsurerAdmin();
+  const productId = z.string().uuid().safeParse(formData.get("productId"));
+  const product = productId.success ? await productBranch(productId.data, session.insurerId!) : null;
+  if (!productId.success || !product) return failure("Producto no autorizado.");
+  const isPhone = product.name === "ASISTENCIA_CELULAR";
+  const db = createAdminClient();
+  const [{ data: catalog }, { data: current }] = await Promise.all([
+    db.from("cobertura_base").select("id").eq("activo", true).or(`ramo_base_id.is.null,ramo_base_id.eq.${product.baseId}`),
+    db.from("producto_cobertura").select("id,cobertura_base_id").eq("producto_id", productId.data),
+  ]);
+  const allowed = new Set([...(catalog ?? []).map((item) => item.id), ...(current ?? []).map((item) => item.cobertura_base_id)]);
+  const selected = [...new Set(formData.getAll("coverage").map(String))].filter((id) => allowed.has(id));
+  if (!selected.length) return failure("Selecciona al menos una cobertura.");
+  const rows: Record<string, unknown>[] = [];
+  for (const id of selected) {
+    const parsed = z.object({ order: z.coerce.number().int().min(0).max(999), condition: z.string().trim().max(200), value: z.string().trim().regex(/^(\d+(\.\d{1,2})?)?$/) })
+      .safeParse({ order: formData.get(`order_${id}`) || 0, condition: formData.get(`condition_${id}`) ?? "", value: formData.get(`value_${id}`) ?? "" });
+    if (!parsed.success) return failure("Revisa el orden, la condición (máximo 200 caracteres) y el valor de cada cobertura.");
+    const base = { producto_id: productId.data, cobertura_base_id: id, orden: parsed.data.order, activo: true };
+    rows.push(isPhone ? { ...base, condicion: parsed.data.condition || null } : { ...base, valor_o_porcentaje: parsed.data.value === "" ? null : Number(parsed.data.value) });
+  }
+  const saved = await db.from("producto_cobertura").upsert(rows as never, { onConflict: "producto_id,cobertura_base_id" });
+  if (saved.error) return failure("No pudimos guardar las coberturas.");
+  const removed = (current ?? []).filter((item) => !selected.includes(item.cobertura_base_id)).map((item) => item.id);
+  if (removed.length) {
+    const off = await db.from("producto_cobertura").update({ activo: false }).in("id", removed);
+    if (off.error) return failure("Se guardaron las coberturas marcadas, pero no pudimos desactivar las demás. Inténtalo otra vez.");
+  }
+  revalidateProduct(productId.data); return success("Coberturas guardadas.");
+}
+
 export async function saveAnnualRate(_: InsurerActionState, formData: FormData): Promise<InsurerActionState> {
   const session = await requireInsurerAdmin();
   const parsed = z.object({ productId: z.string().uuid(), year: z.coerce.number().int().min(2).max(5), rate: z.coerce.number().min(0).max(1) }).safeParse({ productId: formData.get("productId"), year: formData.get("year"), rate: formData.get("rate") });
@@ -252,6 +292,12 @@ export async function saveRiskParameter(kind: RiskKind, _: InsurerActionState, f
 }
 
 async function ownsProduct(productId: string, insurerId: string) { const { data } = await createAdminClient().from("producto").select("id").eq("id", productId).eq("aseguradora_id", insurerId).maybeSingle(); return Boolean(data); }
+async function productBranch(productId: string, insurerId: string) {
+  const { data } = await createAdminClient().from("producto").select("aseguradora_ramo(ramo_base(id,nombre))").eq("id", productId).eq("aseguradora_id", insurerId).maybeSingle();
+  const link = Array.isArray(data?.aseguradora_ramo) ? data.aseguradora_ramo[0] : data?.aseguradora_ramo;
+  const base = Array.isArray(link?.ramo_base) ? link.ramo_base[0] : link?.ramo_base;
+  return base ? { baseId: base.id as string, name: base.nombre as string } : null;
+}
 function revalidateProduct(id: string) { revalidatePath(`/aseguradora/productos/${id}`); }
 function optionalNumber(value: FormDataEntryValue | null) { return value === null || String(value).trim() === "" ? null : z.coerce.number().min(0).parse(value); }
 function invalid(fields: Record<string, string[] | undefined>): InsurerActionState { return { status: "error", message: "Revisa los campos indicados.", fields: fields as Record<string, string[]> }; }

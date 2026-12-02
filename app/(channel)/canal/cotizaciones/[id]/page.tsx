@@ -17,7 +17,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
   const db = createAdminClient();
   const { data: quote } = await db
     .from("cotizacion")
-    .select("id,estado,origen,cliente_id,producto_id,anios_vigencia,fecha_inicio_vigencia,cliente(nombre_razon_social,identificacion,email,telefono,ciudad_id,direccion,fecha_nacimiento,genero,estado_civil),vehiculo(tipo_vehiculo_id,marca,modelo,anio,color,valor_asegurado,estado_vh,uso,placa),certificado_cobertura(numero)")
+    .select("id,estado,origen,cliente_id,producto_id,anios_vigencia,fecha_inicio_vigencia,cliente(nombre_razon_social,identificacion,email,telefono,ciudad_id,direccion,fecha_nacimiento,genero,estado_civil),vehiculo(tipo_vehiculo_id,marca,modelo,anio,color,valor_asegurado,estado_vh,uso,placa,tipo_bien,imei),certificado_cobertura(numero)")
     .eq("id", id)
     .eq("canal_id", session.channelId!)
     .eq("origen", "CANAL")
@@ -38,7 +38,7 @@ export default async function Page({ params, searchParams }: { params: Promise<{
     origen: "CANAL",
     productId: quote.producto_id,
     vehicle: {
-      typeId: vehicle.tipo_vehiculo_id ?? "", brand: vehicle.marca, model: vehicle.modelo, year: vehicle.anio ?? new Date().getFullYear(),
+      kind: vehicle.tipo_bien, imei: vehicle.imei, typeId: vehicle.tipo_vehiculo_id ?? "", brand: vehicle.marca, model: vehicle.modelo, year: vehicle.anio ?? new Date().getFullYear(),
       color: vehicle.color ?? "", insuredValue: Number(vehicle.valor_asegurado), status: vehicle.estado_vh, use: vehicle.uso, plate: vehicle.placa,
     },
     coverageIds: (coverages ?? []).map((coverage) => coverage.producto_cobertura_id),

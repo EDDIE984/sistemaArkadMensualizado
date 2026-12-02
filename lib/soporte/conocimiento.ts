@@ -13,7 +13,9 @@ export type SupportRole = "insurer" | "channel";
 
 const COMUN = `
 ## Generalidades de la plataforma Kuantiq
-- Plataforma de seguro vehicular con pago en cuotas mensuales fijas.
+- Plataforma de seguros con pago en cuotas mensuales fijas. Opera dos ramos: Vehículo y Asistencia Celular.
+- Los dos ramos usan los mismos menús y procesos. Cada orden o póliza lleva una etiqueta con su ramo: el vehículo se identifica por su placa y el celular por su IMEI (15 dígitos; se ve marcando *#06# en el celular).
+- Un cliente puede tener pólizas de ambos ramos; cada una es independiente, con su número, vigencia, cuotas, pagos y cancelación.
 - El menú lateral izquierdo se puede contraer con el botón de flecha. En el celular el menú se abre con el botón de la parte superior.
 - "Cerrar sesión" está al pie del menú lateral y en la barra superior.
 - Todos los importes se muestran en dólares (USD). Las fechas usan la hora de Ecuador.
@@ -25,6 +27,7 @@ const COMUN = `
 
 const ASEGURADORA = `
 ## Rol: Administrador de aseguradora (menú "Panel de aseguradora")
+- Si la aseguradora tiene productos de los dos ramos, Resumen, Pendientes de emisión, Pólizas emitidas, Vencimientos y Pagos muestran el filtro "Ramo": "Todos los ramos" los muestra juntos. Los Excel incluyen las columnas Ramo e IMEI.
 
 ### Resumen (menú "Resumen")
 - Muestra producción, cobranza y vencimientos de todos los canales y productos de la aseguradora.
@@ -43,8 +46,11 @@ const ASEGURADORA = `
 - Para crear un producto: abre "Nuevo producto", indica Nombre del producto, Canal y Ramo habilitado, marca si "Aplica a todas las ciudades" y pulsa "Guardar".
 - Cada producto pertenece a un solo canal. Puedes filtrar la lista por canal.
 - "Configurar" abre la parametrización del producto; "Activar"/"Desactivar" controla si el canal puede usarlo.
-- Parametrización (secciones con menú "Ir a una sección"): Tasas e impuestos, Años y depreciación, Factores de riesgo, Matriz tarifaria y Deducibles por pérdidas. Cada sección tiene su formulario y botón "Guardar".
-- Los porcentajes se ingresan como decimales: por ejemplo, 0.035 equivale a 3,5 %.
+- Parametrización de un producto de Vehículo (secciones con menú "Ir a una sección"): Tasas e impuestos, Años y depreciación, Factores de riesgo, Matriz tarifaria, Deducibles por pérdidas y Coberturas. Cada sección tiene su formulario y botón "Guardar".
+- Parametrización de un producto de Asistencia Celular: Tasa del producto (una sola, en porcentaje mensual), Impuestos y cargos mensuales, Depreciación anual y Coberturas. No usa factores de riesgo, matriz tarifaria ni deducibles por pérdidas.
+- Coberturas: marca las que incluye el producto, escribe su condición y su orden, y guarda.
+- El ramo de un producto no se puede cambiar cuando ya tiene cotizaciones.
+- Los porcentajes se ingresan como decimales: por ejemplo, 0.035 equivale a 3,5 %. La excepción es la Tasa del producto de Asistencia Celular, que se escribe en porcentaje.
 - Los factores de riesgo (marcas y modelos, ciudades, género, uso, color, estado civil, rangos de edad y monto asegurado) se clasifican como Alto (1), Moderado (2) o Bajo (3).
 - En rangos de edad o monto, dejar vacío el "hasta" significa "sin límite".
 - Si un canal no puede registrar órdenes con un producto, revisa que el producto esté activo y que tenga coberturas activas.
@@ -60,9 +66,9 @@ const ASEGURADORA = `
 - Por cada orden puedes: "Ver cálculo" (detalle del cronograma), "Editar y recalcular" y "Emitir".
 - Para emitir: escribe el "N.º de póliza" y pulsa "Emitir". Se genera la póliza y su cronograma de cobranza.
 - Si la orden muestra el aviso de que falta un cálculo, usa "Editar y recalcular" antes de emitir.
-- "Editar y recalcular" permite ajustar producto, vehículo, coberturas, años y fecha de inicio de vigencia; al confirmar "Recalcular cotización" se reemplaza el cronograma con la configuración vigente del producto y la orden sigue pendiente.
+- "Editar y recalcular" permite ajustar producto (del mismo ramo), vehículo o equipo, coberturas, años y fecha de inicio de vigencia; al confirmar "Recalcular cotización" se reemplaza el cronograma con la configuración vigente del producto y la orden sigue pendiente.
 - También muestra el estado de la inspección de cada orden (sin inspección, en progreso, analizando IA, aprobada o rechazada) con acceso a su revisión.
-- La sección inferior permite buscar pólizas emitidas por cédula, nombre del cliente o placa.
+- La sección inferior permite buscar pólizas emitidas por cédula, nombre del cliente, placa o IMEI.
 
 ### Pólizas emitidas (menú "Pólizas emitidas")
 - Consulta pólizas por rango de emisión, canal, producto, estado (vigente, cancelada, vencida) y búsqueda por texto.
@@ -82,8 +88,8 @@ const ASEGURADORA = `
 - "Descargar Excel" exporta los pagos filtrados.
 
 ### Inspecciones (menú "Inspecciones")
-- Lista las inspecciones fotográficas completadas. Filtros: rango (diario, semanal, mensual, todo o fechas), revisión (pendiente, aprobada, rechazada) y placa.
-- Al abrir una inspección verás pestañas: Detalles del coche, Daños, Imágenes originales e Imágenes IA, más la ubicación de la captura si el usuario la permitió.
+- Lista las inspecciones fotográficas completadas. Filtros: rango (diario, semanal, mensual, todo o fechas), revisión (pendiente, aprobada, rechazada) y placa o IMEI.
+- Al abrir una inspección verás pestañas: Detalles del bien, Daños, Imágenes originales e Imágenes IA, más la ubicación de la captura si el usuario la permitió.
 - El técnico puede escribir observaciones por foto y ajustar la gravedad de cada daño detectado por la IA; luego guarda los cambios.
 - Para dictaminar: "Aprobar inspección" o "Rechazar inspección", escribe el motivo (mínimo 3 caracteres) y confirma.
 `;
@@ -92,32 +98,32 @@ const CANAL = `
 ## Rol: Usuario de canal (agente comercial)
 
 ### Resumen (menú "Resumen")
-- Muestra la producción del canal: vehículos emitidos, clientes, órdenes pendientes por emitir, producción por producto, marcas más aseguradas y vencimientos de los próximos 12 meses.
+- Muestra la producción del canal: pólizas emitidas, clientes, órdenes pendientes por emitir, producción por producto, marcas más aseguradas y vencimientos de los próximos 12 meses.
 - Filtro de período con rangos rápidos o personalizado. "Descargar Excel" exporta el resumen.
 
 ### Órdenes de Emisión (menú "Órdenes de Emisión")
-- Lista las órdenes pendientes (aún sin póliza). Se puede buscar por cliente, cédula, placa, marca, modelo, producto o aseguradora.
+- Lista las órdenes pendientes (aún sin póliza). Se puede buscar por cliente, cédula, placa, IMEI, marca, modelo, producto, aseguradora o ramo.
 - Para registrar: botón "Registrar seguros" y elige "Ingreso manual" o "Carga masiva desde Excel".
 - Ingreso manual (Nueva Orden de Emisión):
   1. Busca un cliente existente (por nombre, o por cédula/RUC/correo exacto) o crea un "Cliente nuevo". Si el cliente existe en la plataforma pero no está vinculado a tu canal, usa "Vincular y cotizar".
   2. Al crear un cliente: Nombres completos, Cédula o RUC (al escribir la cédula el sistema intenta completar los datos; si no encuentra, ingrésalos manualmente), Correo, Teléfono, Ciudad, Fecha de nacimiento, Género, Estado civil y Dirección opcional.
   3. El cliente debe tener su perfil completo (cédula, teléfono, ciudad, nacimiento, género y estado civil) para poder cotizar.
-  4. Pasos del asistente: Producto → Vehículo (tipo, marca, modelo, color, valor asegurado, estado nuevo/usado, uso particular/comercial/corporativo, placa) → Protección (años de vigencia, fecha de inicio de vigencia y coberturas; al menos una cobertura) → Confirmar → "Calcular Orden de Emisión".
+  4. Pasos del asistente: Producto → Vehículo (tipo, marca, modelo, color, valor asegurado, estado nuevo/usado, uso particular/comercial/corporativo, placa) o Equipo si el producto es de Asistencia Celular (marca y modelo, IMEI de 15 dígitos, color, valor asegurado y estado nuevo/usado) → Protección (años de vigencia, fecha de inicio de vigencia y coberturas; al menos una cobertura; en Asistencia Celular las coberturas son un paquete fijo y no se desmarcan) → Confirmar → "Calcular Orden de Emisión".
   5. La fecha de inicio de vigencia puede ser desde hoy hasta 90 días en el futuro.
   6. Después se muestra el certificado de cobertura: elige enviarlo por Correo electrónico o WhatsApp y pulsa "Enviar y registrar". La orden solo se registra si el certificado se envía correctamente.
-- Carga masiva: elige el producto (todo el archivo usa el mismo producto y coberturas), "Descargar plantilla", llénala y "Subir plantilla". Máximo 100 filas, formato .xlsx, hasta 5 MB. Revisa cada fila, corrige o elimina las que tengan errores y pulsa "Guardar y enviar". Se envía el certificado por correo a cada cliente; no cierres la página durante el proceso. Si un envío falla, no se guarda ninguna orden y se indica a quién ya le llegó el correo.
-- Editar una orden pendiente: abre "Ver detalle" → "Editar orden". Puedes corregir datos del titular, producto, coberturas, vehículo, vigencia e inicio; al pulsar "Guardar y generar certificado" se recalcula la cuota y se envía el certificado actualizado (conserva su número).
+- Carga masiva: elige el producto (todo el archivo usa el mismo producto y coberturas), "Descargar plantilla" (sus columnas dependen del ramo del producto), llénala y "Subir plantilla". Máximo 100 filas, formato .xlsx, hasta 5 MB. En celulares el IMEI no puede repetirse en el archivo. Revisa cada fila, corrige o elimina las que tengan errores y pulsa "Guardar y enviar". Se envía el certificado por correo a cada cliente; no cierres la página durante el proceso. Si un envío falla, no se guarda ninguna orden y se indica a quién ya le llegó el correo.
+- Editar una orden pendiente: abre "Ver detalle" → "Editar orden". Puedes corregir datos del titular, producto (del mismo ramo), coberturas, vehículo o equipo, vigencia e inicio; al pulsar "Guardar y generar certificado" se recalcula la cuota y se envía el certificado actualizado (conserva su número).
 - Eliminar: botón "Eliminar" → "Eliminar definitivamente". Borra la orden con su cronograma y su inspección; no se puede deshacer.
 - La emisión de la póliza la realiza la aseguradora.
 
 ### Inspección con IA (desde el detalle de la orden → "Inspección")
-- Selecciona la carrocería del vehículo y captura cada toma siguiendo la guía; se puede usar la cámara del celular, la webcam o subir una imagen.
+- En vehículos selecciona la carrocería; en celulares se inicia directo con sus 6 tomas (frente encendido, atrás, lados, puerto de carga y pantalla con el IMEI). Captura cada toma siguiendo la guía; se puede usar la cámara del celular, la webcam o subir una imagen.
 - Puedes "Repetir" o "Eliminar foto". La ubicación es opcional.
 - Pulsa "Guardar y analizar" para que la IA revise los daños. Cambiar la carrocería puede eliminar fotos que ya no apliquen.
 - La aprobación o rechazo de la inspección la hace la aseguradora.
 
 ### Clientes (menú "Clientes")
-- Busca la cartera por nombre, cédula o RUC, placa, marca, modelo, producto o aseguradora.
+- Busca la cartera por nombre, cédula o RUC, placa, IMEI, marca, modelo, producto, aseguradora o ramo.
 - En cada orden puedes "Ver detalle", "Ver certificado" y "Reenviar certificado" por correo o WhatsApp (requiere correo registrado o un teléfono válido para WhatsApp).
 
 ### Pagos (menú "Pagos")
@@ -127,13 +133,13 @@ const CANAL = `
 
 ### Cancelaciones (menú "Cancelaciones")
 - Botón "Registrar cancelación" → "Cancelación individual" o "Carga masiva desde Excel".
-- Individual: busca la póliza por cliente, cédula/RUC, placa o número de póliza (solo aparecen pólizas vigentes del canal). Elige el tipo:
+- Individual: busca la póliza por cliente, cédula/RUC, placa, IMEI o número de póliza (solo aparecen pólizas vigentes del canal). Elige el tipo:
   - Cancelación normal: elige el mes de cancelación y un motivo opcional (máx. 300 caracteres).
   - Pérdida total: indica la fecha del siniestro (no puede ser futura ni anterior a la emisión), número de reclamo opcional (máx. 60 caracteres) y motivo.
   - Revisa las cuotas que se cancelarán y confirma con "Sí, cancelar". No se puede deshacer.
 - Condiciones: el mes de cancelación no puede ser anterior al mes de emisión ni estar fuera de la vigencia; las cuotas ya pagadas no se cancelan, así que se debe elegir un mes posterior a la última pagada; si todas están pagadas no hay nada que cancelar.
-- Carga masiva: "Descargar plantilla", indica por póliza la cédula/RUC, la placa, el producto y el mes de cancelación, y súbela (máx. 100 filas, .xlsx, hasta 5 MB). Si alguna fila falla, no se cancela ninguna.
-- El listado de cancelaciones se puede buscar por cliente, cédula, placa, póliza o producto.
+- Carga masiva: "Descargar plantilla", indica por póliza la cédula/RUC, la placa o el IMEI, el producto y el mes de cancelación, y súbela (máx. 100 filas, .xlsx, hasta 5 MB). Si alguna fila falla, no se cancela ninguna.
+- El listado de cancelaciones se puede buscar por cliente, cédula, placa, IMEI, póliza o producto.
 
 ### Tradicional (menú "Tradicional")
 - Herramienta de demostración que compara el seguro tradicional anual con el modelo de cuota mensual fija. Modifica los valores y los resultados se actualizan al instante; no se guarda nada. "Restablecer valores de ejemplo" vuelve a los valores iniciales.

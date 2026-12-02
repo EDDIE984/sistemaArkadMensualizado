@@ -14,6 +14,7 @@ import { deletePendingChannelQuote, QuoteDeletionError } from "@/lib/quotes/dele
 import type { ChannelActionState } from "@/lib/channel/action-state";
 import { clientSchema, dateOnly } from "@/lib/channel/schemas";
 import { BULK_MAX_BYTES, loadBulkCatalog, parseBulkWorkbook, saveBulkOrders, validateBulkRows, verifyBulkEmails, type BulkRowResult } from "@/lib/channel/bulk-orders";
+import { assetErrors, assetInput, assetShape, readAsset } from "@/lib/quotes/branch";
 import type { QuoteActionState } from "@/lib/quotes/types";
 import { cancelPolicy, CancellationError } from "@/lib/policies/cancel-policy";
 import { parseCancellationWorkbook, saveCancellations, validateCancellationRows, type CancellationRowResult } from "@/lib/channel/bulk-cancellations";
@@ -26,15 +27,26 @@ export type ClienteGlobalMatch={id:string;nombre:string;identificacion:string|nu
 // Búsqueda de coincidencia exacta por identificación o correo. Kuantiq no expone el directorio global por nombre.
 export async function buscarClienteGlobal(q:string):Promise<ClienteGlobalMatch|null>{const session=await requireChannelUser();const term=(q||"").trim();if(term.length<5)return null;const db=createAdminClient();const isEmail=term.includes("@");const{data:cliente}=isEmail?await db.from("cliente").select("id,nombre_razon_social,identificacion,email").ilike("email",term).maybeSingle():await db.from("cliente").select("id,nombre_razon_social,identificacion,email").eq("identificacion",term.replace(/\D/g,"")).maybeSingle();if(!cliente)return null;const{data:link}=await db.from("canal_cliente").select("cliente_id").eq("canal_id",session.channelId!).eq("cliente_id",cliente.id).maybeSingle();return{id:cliente.id,nombre:cliente.nombre_razon_social,identificacion:cliente.identificacion,email:cliente.email,linked:Boolean(link)};}
 
-const quoteSchema=z.object({clientId:z.string().uuid(),productId:z.string().uuid(),vehicleMode:z.enum(["new","existing"]),existingVehicleId:z.string().uuid().optional().or(z.literal("")),vehicleTypeId:z.string().uuid().optional().or(z.literal("")),brand:z.string().trim().max(80).optional(),model:z.string().trim().max(80).optional(),year:z.coerce.number().int().min(1950).max(new Date().getFullYear()+1).optional(),color:z.string().trim().max(50).optional(),insuredValue:z.coerce.number().positive().max(5_000_000).optional(),vehicleStatus:z.enum(["NUEVO","USADO"]).optional(),use:z.enum(["COMERCIAL","PARTICULAR","CORPORATIVO"]).optional(),plate:z.string().trim().max(15).optional(),durationYears:z.coerce.number().int().min(1).max(5),startDate:z.string().date(),coverageIds:z.array(z.string().uuid()).min(1,"Selecciona al menos una cobertura.")}).superRefine((d,c)=>{if(d.vehicleMode==="existing"&&!d.existingVehicleId)c.addIssue({code:"custom",path:["existingVehicleId"],message:"Selecciona un vehículo."});if(d.vehicleMode==="new")for(const field of ["vehicleTypeId","brand","model","year","color","insuredValue","vehicleStatus","use"] as const)if(d[field]===undefined||d[field]==="")c.addIssue({code:"custom",path:[field],message:"Este campo es obligatorio."});const today=dateOnly(new Date()),max=dateOnly(new Date(Date.now()+90*86400000));if(d.startDate<today||d.startDate>max)c.addIssue({code:"custom",path:["startDate"],message:"La fecha debe estar entre hoy y los próximos 90 días."});});
+const quoteSchema = z.object({
+  clientId: z.string().uuid(), productId: z.string().uuid(), vehicleMode: z.enum(["new", "existing"]),
+  existingVehicleId: z.string().uuid().optional().or(z.literal("")),
+  ...assetShape,
+  durationYears: z.coerce.number().int().min(1).max(5), startDate: z.string().date(),
+  coverageIds: z.array(z.string().uuid()).min(1, "Selecciona al menos una cobertura."),
+}).superRefine((d, c) => {
+  if (d.vehicleMode === "existing" && !d.existingVehicleId) c.addIssue({ code: "custom", path: ["existingVehicleId"], message: "Selecciona un bien registrado." });
+  if (d.vehicleMode === "new") for (const [field, message] of assetErrors(d)) c.addIssue({ code: "custom", path: [field], message });
+  const today = dateOnly(new Date()), max = dateOnly(new Date(Date.now() + 90 * 86400000));
+  if (d.startDate < today || d.startDate > max) c.addIssue({ code: "custom", path: ["startDate"], message: "La fecha debe estar entre hoy y los próximos 90 días." });
+});
 type AssistedQuoteInput = Parameters<typeof createQuoteWithConnection>[1];
 
 /** Valida el formulario del asistente del canal y arma la entrada del motor de cálculo. */
 function parseAssistedQuote(formData: FormData, session: Awaited<ReturnType<typeof requireChannelUser>>): { input: AssistedQuoteInput } | { error: QuoteActionState } {
-  const parsed = quoteSchema.safeParse({ clientId: formData.get("clientId"), productId: formData.get("productId"), vehicleMode: formData.get("vehicleMode"), existingVehicleId: formData.get("existingVehicleId") || "", vehicleTypeId: formData.get("vehicleTypeId") || "", brand: formData.get("brand") || "", model: formData.get("model") || "", year: formData.get("year") || undefined, color: formData.get("color") || "", insuredValue: formData.get("insuredValue") || undefined, vehicleStatus: formData.get("vehicleStatus") || undefined, use: formData.get("use") || undefined, plate: formData.get("plate") || "", durationYears: formData.get("durationYears"), startDate: formData.get("startDate"), coverageIds: formData.getAll("coverageIds") });
+  const parsed = quoteSchema.safeParse({ clientId: formData.get("clientId"), productId: formData.get("productId"), vehicleMode: formData.get("vehicleMode"), existingVehicleId: formData.get("existingVehicleId") || "", ...readAsset(formData), durationYears: formData.get("durationYears"), startDate: formData.get("startDate"), coverageIds: formData.getAll("coverageIds") });
   if (!parsed.success) return { error: { status: "error", message: "Revisa los datos indicados para continuar.", fields: parsed.error.flatten().fieldErrors as Record<string, string[]> } };
   const d = parsed.data;
-  return { input: { clientId: d.clientId, productId: d.productId, existingVehicleId: d.vehicleMode === "existing" ? d.existingVehicleId || undefined : undefined, vehicleTypeId: d.vehicleTypeId || undefined, brand: d.brand, model: d.model, year: d.year, color: d.color, insuredValue: d.insuredValue, vehicleStatus: d.vehicleStatus, use: d.use, plate: d.plate, durationYears: d.durationYears, coverageIds: [...new Set(d.coverageIds)], coverageStartDate: d.startDate, assistedBy: { userId: session.actorId, insurerId: session.insurerId!, channelId: session.channelId! } } };
+  return { input: { clientId: d.clientId, productId: d.productId, existingVehicleId: d.vehicleMode === "existing" ? d.existingVehicleId || undefined : undefined, ...assetInput(d), durationYears: d.durationYears, coverageIds: [...new Set(d.coverageIds)], coverageStartDate: d.startDate, assistedBy: { userId: session.actorId, insurerId: session.insurerId!, channelId: session.channelId! } } };
 }
 
 /**
@@ -107,19 +119,13 @@ export async function finalizeAssistedQuote(formData: FormData): Promise<Finaliz
 const channelOrderEditSchema = clientSchema.extend({
   quoteId: z.string().uuid(),
   productId: z.string().uuid(),
-  vehicleTypeId: z.string().uuid(),
-  brand: z.string().trim().min(1).max(80),
-  model: z.string().trim().min(1).max(80),
-  year: z.coerce.number().int().min(1950).max(new Date().getFullYear() + 1),
-  color: z.string().trim().min(1).max(50),
-  insuredValue: z.coerce.number().positive().max(5_000_000),
-  vehicleStatus: z.enum(["NUEVO", "USADO"]),
-  use: z.enum(["COMERCIAL", "PARTICULAR", "CORPORATIVO"]),
-  plate: z.string().trim().max(15).optional(),
+  ...assetShape,
   durationYears: z.coerce.number().int().min(1).max(5),
   startDate: z.string().date(),
   coverageIds: z.array(z.string().uuid()).min(1, "Selecciona al menos una cobertura."),
   deliveryChannel: z.enum(["CORREO", "WHATSAPP"]),
+}).superRefine((data, context) => {
+  for (const [field, message] of assetErrors(data)) context.addIssue({ code: "custom", path: [field], message });
 });
 
 /**
@@ -129,9 +135,7 @@ const channelOrderEditSchema = clientSchema.extend({
 export async function updateChannelOrder(_: ChannelActionState, formData: FormData): Promise<ChannelActionState> {
   const session = await requireChannelUser();
   const parsed = channelOrderEditSchema.safeParse({
-    quoteId: formData.get("quoteId"), productId: formData.get("productId"), vehicleTypeId: formData.get("vehicleTypeId"),
-    brand: formData.get("brand"), model: formData.get("model"), year: formData.get("year"), color: formData.get("color"),
-    insuredValue: formData.get("insuredValue"), vehicleStatus: formData.get("vehicleStatus"), use: formData.get("use"), plate: formData.get("plate") || "",
+    quoteId: formData.get("quoteId"), productId: formData.get("productId"), ...readAsset(formData),
     durationYears: formData.get("durationYears"), startDate: formData.get("startDate"), coverageIds: formData.getAll("coverageIds"),
     deliveryChannel: formData.get("deliveryChannel"), name: formData.get("name"), identification: formData.get("identification"),
     email: formData.get("email"), phone: formData.get("phone"), cityId: formData.get("cityId"), birthDate: formData.get("birthDate"),
@@ -171,9 +175,7 @@ export async function updateChannelOrder(_: ChannelActionState, formData: FormDa
     );
 
     await createQuoteWithConnection(conn, {
-      clientId: "", productId: value.productId, vehicleTypeId: value.vehicleTypeId, brand: value.brand, model: value.model,
-      year: value.year, color: value.color, insuredValue: value.insuredValue, vehicleStatus: value.vehicleStatus, use: value.use,
-      plate: value.plate, durationYears: value.durationYears, coverageIds: [...new Set(value.coverageIds)], coverageStartDate: value.startDate,
+      clientId: "", productId: value.productId, ...assetInput(value), durationYears: value.durationYears, coverageIds: [...new Set(value.coverageIds)], coverageStartDate: value.startDate,
       editQuoteId: value.quoteId, editInsurerId: session.insurerId!, editChannelId: session.channelId!, editUserId: session.actorId,
     });
 
@@ -274,10 +276,12 @@ export async function validateBulkUpload(_: BulkUploadState, formData: FormData)
   const file = formData.get("file");
   if (!(file instanceof File) || !file.size) return { status: "error", message: "Selecciona el archivo de la plantilla.", rows: [] };
   if (file.size > BULK_MAX_BYTES) return { status: "error", message: "El archivo supera los 5 MB.", rows: [] };
-  const { rows, error } = await parseBulkWorkbook(await file.arrayBuffer());
-  if (error) return { status: "error", message: error, rows: [] };
-  if (!rows.length) return { status: "error", message: "El archivo no tiene filas con datos.", rows: [] };
   try {
+    const session = await requireChannelUser();
+    const { kind } = await loadBulkCatalog(parsed.data.productId, { insurerId: session.insurerId!, channelId: session.channelId! });
+    const { rows, error } = await parseBulkWorkbook(await file.arrayBuffer(), kind);
+    if (error) return { status: "error", message: error, rows: [] };
+    if (!rows.length) return { status: "error", message: "El archivo no tiene filas con datos.", rows: [] };
     const { results } = await checkBulkRows(rows, parsed.data.productId, false);
     const bad = results.filter((r) => r.errors.length).length;
     return { status: "ready", message: bad ? `${bad} de ${results.length} filas tienen errores.` : `${results.length} filas listas para guardar.`, rows: results };

@@ -8,7 +8,7 @@ import { cancelPolicyWithConnection, CancellationError, findPoliciesForCancellat
 /*
  * Carga masiva de cancelaciones del canal (regla 18 de
  * PLATAFORMA_SEGUROS_MODELO_ER.md): la póliza se identifica por cédula +
- * placa + producto y el guardado es todo o nada.
+ * placa o IMEI + producto y el guardado es todo o nada.
  */
 
 type Scope = { insurerId: string; channelId: string; userId: string };
@@ -25,7 +25,7 @@ export type CancellationRowResult = {
 
 export const CANCELLATION_COLUMNS: { key: keyof CancellationRowData; header: string; required: boolean; width: number; note: string }[] = [
   { key: "identification", header: "Cédula/RUC", required: true, width: 16, note: "Cédula o RUC del cliente, sin guiones." },
-  { key: "plate", header: "Placa", required: true, width: 12, note: "Placa del vehículo asegurado (con o sin guion)." },
+  { key: "plate", header: "Placa / IMEI", required: true, width: 20, note: "Vehículo: la placa (con o sin guion). Asistencia Celular: el IMEI de 15 dígitos." },
   { key: "product", header: "Producto", required: true, width: 30, note: "Elige de la lista." },
   { key: "month", header: "Mes de cancelación", required: true, width: 20, note: "Formato mm/aaaa. Se cancelan las cuotas que vencen desde ese mes." },
   { key: "reason", header: "Motivo", required: false, width: 36, note: "Opcional." },
@@ -78,7 +78,7 @@ export async function buildCancellationTemplate(products: { name: string }[]) {
     plate: "PBA1234",
     product: products[0]?.name ?? "",
     month: `${String(next.getMonth() + 1).padStart(2, "0")}/${next.getFullYear()}`,
-    reason: "Venta del vehículo",
+    reason: "Venta del bien asegurado",
   });
   sheet.getRow(2).font = { italic: true, color: { argb: "FF5B6B7F" } };
 
@@ -89,6 +89,7 @@ export async function buildCancellationTemplate(products: { name: string }[]) {
       showErrorMessage: true, errorStyle: "warning", errorTitle: "Producto", error: "Elige un valor de la lista.",
     };
     sheet.getCell(`${col("identification")}${r}`).numFmt = "@";
+    sheet.getCell(`${col("plate")}${r}`).numFmt = "@";
     sheet.getCell(`${col("month")}${r}`).numFmt = "@";
   }
 
@@ -97,7 +98,7 @@ export async function buildCancellationTemplate(products: { name: string }[]) {
   info.getCell("A1").value = "Plantilla de cancelación de pólizas";
   info.getCell("A1").font = { bold: true, size: 14, color: { argb: NAVY } };
   const meta: [string, string][] = [
-    ["Identificación", "La póliza se busca por Cédula/RUC + Placa + Producto dentro de tu canal."],
+    ["Identificación", "La póliza se busca por Cédula/RUC + Placa (o IMEI) + Producto dentro de tu canal."],
     ["Mes de cancelación", "Se cancelan todas las cuotas que vencen desde ese mes hasta el final de la vigencia."],
     ["Cuotas pagadas", "Si alguna cuota desde ese mes ya está pagada, la fila se rechaza."],
     ["Máximo de filas", `${BULK_MAX_ROWS} por archivo.`],
@@ -133,7 +134,9 @@ export async function parseCancellationWorkbook(buffer: ArrayBuffer): Promise<{ 
 
   const headerMap = new Map<number, keyof CancellationRowData>();
   sheet.getRow(1).eachCell((cell, c) => {
-    const found = CANCELLATION_COLUMNS.find((x) => norm(x.header) === norm(cellText(cell.value)));
+    const header = norm(cellText(cell.value));
+    // "Placa" es el encabezado de las plantillas descargadas antes del ramo Asistencia Celular.
+    const found = CANCELLATION_COLUMNS.find((x) => norm(x.header) === header || (x.key === "plate" && header === "placa"));
     if (found) headerMap.set(c, found.key);
   });
   const missing = CANCELLATION_COLUMNS.filter((c) => c.required && ![...headerMap.values()].includes(c.key));
@@ -147,6 +150,7 @@ export async function parseCancellationWorkbook(buffer: ArrayBuffer): Promise<{ 
     if (Object.values(data).every((v) => !v)) return;
     if (/^ejemplo\b/i.test(data.identification)) return;
     data.identification = restoreLeadingZero(data.identification, [9, 12]);
+    data.plate = restoreLeadingZero(data.plate, [14]); // IMEI guardado como número
     rows.push({ row: rowNumber, data, errors: [] });
   });
   if (rows.length > BULK_MAX_ROWS) return { rows: [], error: `El archivo tiene ${rows.length} filas; el máximo es ${BULK_MAX_ROWS}.` };
@@ -163,7 +167,7 @@ export async function validateCancellationRows(rows: CancellationRowResult[], sc
     const errors: string[] = [];
     const d = r.data;
     if (!/^\d{10}(\d{3})?$/.test(d.identification.trim())) errors.push("Cédula/RUC: 10 o 13 dígitos.");
-    if (!d.plate.replace(/[^a-z0-9]/gi, "")) errors.push("Placa obligatoria.");
+    if (!d.plate.replace(/[^a-z0-9]/gi, "")) errors.push("Placa o IMEI obligatorio.");
     const product = products.find((p) => norm(p.name) === norm(d.product));
     if (!d.product) errors.push("Producto obligatorio.");
     else if (!product) errors.push(`Producto "${d.product}" no pertenece a tu canal.`);
@@ -174,7 +178,7 @@ export async function validateCancellationRows(rows: CancellationRowResult[], sc
     if (!errors.length && product && month) {
       const found = await findPoliciesForCancellation(db, scope.channelId, { identification: d.identification.trim(), plate: d.plate, productId: product.id });
       const active = found.filter((p) => p.estado === "VIGENTE");
-      if (!found.length) errors.push("No hay una póliza emitida con esa cédula, placa y producto en tu canal.");
+      if (!found.length) errors.push("No hay una póliza emitida con esa cédula, placa o IMEI y producto en tu canal.");
       else if (!active.length) errors.push(`La póliza ${found[0].numero_poliza} está ${found[0].estado.toLowerCase()}; solo se cancelan pólizas vigentes.`);
       else if (active.length > 1) errors.push(`Hay ${active.length} pólizas vigentes con esos datos; cancélalas individualmente.`);
       else {

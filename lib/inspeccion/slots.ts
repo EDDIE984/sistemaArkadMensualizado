@@ -5,6 +5,11 @@
 // OJO: `carroceria` es la FORMA del chasis, usada sólo para decidir qué fotos
 // pedir. NO tiene relación con `vehiculo.tipo_vehiculo_id`, que es la categoría
 // tarifaria configurada por el producto.
+//
+// Los celulares (ER, regla 20) usan la carrocería única `CELULAR`: no se elige y
+// tiene sus propias tomas.
+
+import type { AssetKind } from "@/lib/quotes/branch";
 
 export type Carroceria =
   | "SEDAN"
@@ -13,7 +18,8 @@ export type Carroceria =
   | "HATCHBACK"
   | "LCV"
   | "CAMIONETA"
-  | "MINIVAN";
+  | "MINIVAN"
+  | "CELULAR";
 
 export type SlotCode =
   | "FRENTE"
@@ -28,9 +34,16 @@ export type SlotCode =
   | "PUERTA_INT_DELANTERA_IZQ"
   | "PUERTA_INT_DELANTERA_DER"
   | "PUERTA_INT_TRASERA_IZQ"
-  | "PUERTA_INT_TRASERA_DER";
+  | "PUERTA_INT_TRASERA_DER"
+  | "CEL_FRENTE"
+  | "CEL_ATRAS"
+  | "CEL_LATERAL_IZQUIERDO"
+  | "CEL_LATERAL_DERECHO"
+  | "CEL_PUERTO_CARGA"
+  | "CEL_IMEI";
 
-export const CARROCERIAS: readonly Carroceria[] = [
+/** Carrocerías que se eligen al inspeccionar un vehículo (no incluye `CELULAR`). */
+export const CARROCERIAS: readonly Exclude<Carroceria, "CELULAR">[] = [
   "SEDAN",
   "SUV",
   "STATION_WAGON",
@@ -48,6 +61,7 @@ export const CARROCERIA_LABELS: Record<Carroceria, string> = {
   LCV: "LCV (furgón liviano)",
   CAMIONETA: "Camioneta",
   MINIVAN: "Minivan",
+  CELULAR: "Celular",
 };
 
 // Orden estable de la grilla de tomas.
@@ -65,6 +79,12 @@ export const SLOT_ORDER: readonly SlotCode[] = [
   "PUERTA_INT_DELANTERA_DER",
   "PUERTA_INT_TRASERA_IZQ",
   "PUERTA_INT_TRASERA_DER",
+  "CEL_FRENTE",
+  "CEL_ATRAS",
+  "CEL_LATERAL_IZQUIERDO",
+  "CEL_LATERAL_DERECHO",
+  "CEL_PUERTO_CARGA",
+  "CEL_IMEI",
 ];
 
 export const SLOT_LABELS: Record<SlotCode, string> = {
@@ -81,6 +101,12 @@ export const SLOT_LABELS: Record<SlotCode, string> = {
   PUERTA_INT_DELANTERA_DER: "Puerta interior delantera derecha",
   PUERTA_INT_TRASERA_IZQ: "Puerta interior trasera izquierda",
   PUERTA_INT_TRASERA_DER: "Puerta interior trasera derecha",
+  CEL_FRENTE: "Frente del equipo (pantalla encendida)",
+  CEL_ATRAS: "Parte trasera del equipo",
+  CEL_LATERAL_IZQUIERDO: "Lateral izquierdo del equipo",
+  CEL_LATERAL_DERECHO: "Lateral derecho del equipo",
+  CEL_PUERTO_CARGA: "Puerto de carga",
+  CEL_IMEI: "Pantalla con el IMEI",
 };
 
 export const SLOT_HINTS: Record<SlotCode, string> = {
@@ -97,6 +123,12 @@ export const SLOT_HINTS: Record<SlotCode, string> = {
   PUERTA_INT_DELANTERA_DER: "Panel interior de la puerta del copiloto.",
   PUERTA_INT_TRASERA_IZQ: "Panel interior de la puerta trasera izquierda.",
   PUERTA_INT_TRASERA_DER: "Panel interior de la puerta trasera derecha.",
+  CEL_FRENTE: "Pantalla encendida, en fondo claro y sin funda, con los cuatro bordes visibles.",
+  CEL_ATRAS: "Parte trasera sin funda, con las cámaras visibles.",
+  CEL_LATERAL_IZQUIERDO: "El borde izquierdo completo, con sus botones.",
+  CEL_LATERAL_DERECHO: "El borde derecho completo, con sus botones.",
+  CEL_PUERTO_CARGA: "El borde inferior con el puerto de carga enfocado.",
+  CEL_IMEI: "Marca *#06# y encuadra la pantalla con los 15 dígitos del IMEI legibles.",
 };
 
 // 11 tomas comunes a toda carrocería.
@@ -124,18 +156,34 @@ export const CARROCERIAS_CON_PUERTAS_TRASERAS: ReadonlySet<Carroceria> = new Set
   "MINIVAN",
 ]);
 
+/** Tomas de un celular. */
+export const PHONE_SLOTS: readonly SlotCode[] = [
+  "CEL_FRENTE",
+  "CEL_ATRAS",
+  "CEL_LATERAL_IZQUIERDO",
+  "CEL_LATERAL_DERECHO",
+  "CEL_PUERTO_CARGA",
+  "CEL_IMEI",
+];
+
 const REAR_DOOR_SLOTS: readonly SlotCode[] = ["PUERTA_INT_TRASERA_IZQ", "PUERTA_INT_TRASERA_DER"];
 
 export function isCarroceria(value: unknown): value is Carroceria {
-  return typeof value === "string" && (CARROCERIAS as readonly string[]).includes(value);
+  return value === "CELULAR" || (typeof value === "string" && (CARROCERIAS as readonly string[]).includes(value));
+}
+
+/** La carrocería corresponde al bien de la cotización (`vehiculo.tipo_bien`). */
+export function isCarroceriaFor(kind: AssetKind, carroceria: Carroceria): boolean {
+  return (kind === "CELULAR") === (carroceria === "CELULAR");
 }
 
 export function isSlotCode(value: unknown): value is SlotCode {
   return typeof value === "string" && (SLOT_ORDER as readonly string[]).includes(value);
 }
 
-/** Tomas requeridas para una carrocería, en `SLOT_ORDER`. 11 base, o 13 con puertas traseras. */
+/** Tomas requeridas para una carrocería, en `SLOT_ORDER`. 11 base, o 13 con puertas traseras; 6 en celulares. */
 export function requiredSlots(carroceria: Carroceria): SlotCode[] {
+  if (carroceria === "CELULAR") return [...PHONE_SLOTS];
   const set = new Set<SlotCode>(BASE_SLOTS);
   if (CARROCERIAS_CON_PUERTAS_TRASERAS.has(carroceria)) {
     for (const slot of REAR_DOOR_SLOTS) set.add(slot);

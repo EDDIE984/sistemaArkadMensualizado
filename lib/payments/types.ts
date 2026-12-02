@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { AssetKind } from "@/lib/quotes/branch";
 
 export const paymentFiltersSchema = z.object({
   from: z.string().date(),
@@ -23,6 +24,8 @@ export type PaymentInput = z.infer<typeof paymentInputSchema>;
 export type PaymentResult = { status: "success" | "error"; message: string };
 export type PaymentRow = {
   id: string; policy_id: string; policy: string; issued: string; client: string; identification: string | null;
+  kind: AssetKind;
+  /** Placa del vehículo o IMEI del equipo, según `kind`. */
   plate: string | null; product: string; installment: number; due: string;
   amount: string; balance: string; status: string;
   paid_on: string | null; method: string | null; reference: string | null; registered_by: string | null;

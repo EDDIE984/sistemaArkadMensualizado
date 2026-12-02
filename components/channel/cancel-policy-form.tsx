@@ -107,7 +107,7 @@ export function CancelPolicyForm({ policyId, issuedOn, installments }: { policyI
           )}
           <label className="grid gap-1.5">
             <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-subtle">Motivo (opcional)</span>
-            <input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} disabled={saving} placeholder={totalLoss ? "Ej.: choque, robo" : "Ej.: venta del vehículo"} className="min-h-11 rounded-xl border border-line bg-white px-3 text-sm text-ink outline-none focus:border-brand/60" />
+            <input value={reason} maxLength={300} onChange={(e) => setReason(e.target.value)} disabled={saving} placeholder={totalLoss ? "Ej.: daño total, robo" : "Ej.: venta del bien asegurado"} className="min-h-11 rounded-xl border border-line bg-white px-3 text-sm text-ink outline-none focus:border-brand/60" />
           </label>
         </div>
         {plan && "error" in plan && <p role="alert" className="mt-4 flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700"><AlertCircle className="mt-0.5 size-4 shrink-0" />{plan.error}</p>}

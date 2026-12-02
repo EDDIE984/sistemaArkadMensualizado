@@ -5,6 +5,7 @@ import { AdminPage } from "@/components/admin/admin-ui";
 import { InspeccionFiltros } from "@/components/insurer/inspeccion-filtros";
 import { requireInsurerAdmin } from "@/lib/auth/session";
 import { loadInspeccionesListForInsurer, type InspeccionFiltro } from "@/lib/inspeccion/data";
+import { ASSET_LABELS } from "@/lib/quotes/branch";
 import { CARROCERIA_LABELS } from "@/lib/inspeccion/slots";
 import { SEV_COLOR, SEVERIDAD_LABEL } from "@/lib/inspeccion/labels";
 
@@ -73,7 +74,7 @@ export default async function InspeccionesPage({ searchParams }: PageProps<"/ase
           <table className="min-w-full text-left text-sm">
             <thead className="text-[10px] uppercase tracking-wider text-ink-subtle">
               <tr>
-                {["Vehículo", "Carrocería", "Análisis", "Revisión", "Daños", "Gravedad", "Completada", "Creado por"].map((h) => (
+                {["Bien", "Carrocería", "Análisis", "Revisión", "Daños", "Gravedad", "Completada", "Creado por"].map((h) => (
                   <th key={h} className="px-3 py-3">{h}</th>
                 ))}
               </tr>
@@ -89,7 +90,7 @@ export default async function InspeccionesPage({ searchParams }: PageProps<"/ase
                       ) : (
                         <span className="size-10 rounded-lg bg-ink/5" />
                       )}
-                      <span className="font-bold text-brand-text">{it.placa || "Sin placa"}</span>
+                      <span className="font-bold text-brand-text">{it.identificador || ASSET_LABELS[it.kind].noId}</span>
                     </Link>
                   </td>
                   <td className="px-3 py-3 text-ink/80">{CARROCERIA_LABELS[it.carroceria]}</td>

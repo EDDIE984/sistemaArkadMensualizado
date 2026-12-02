@@ -1,10 +1,11 @@
 "use client";
 
-import { useActionState, useMemo, useState, type ReactNode } from "react";
-import { CalendarDays, CarFront, LoaderCircle, Mail, Send, ShieldCheck, UserRound, type LucideIcon } from "lucide-react";
+import { useActionState, useState, type ReactNode } from "react";
+import { CalendarDays, CarFront, LoaderCircle, Mail, Send, ShieldCheck, Smartphone, UserRound, type LucideIcon } from "lucide-react";
 import { updateChannelOrder } from "@/app/actions/channel";
 import { initialChannelState } from "@/lib/channel/action-state";
-import type { QuoteEditInitial } from "@/components/quotes/quote-wizard";
+import { ClosedCoverages, type QuoteEditInitial } from "@/components/quotes/quote-wizard";
+import { kindOfBranch } from "@/lib/quotes/branch";
 import type { QuoteFormData } from "@/lib/quotes/types";
 
 type ClientInitial = {
@@ -17,29 +18,34 @@ export function OrderEditor({ quoteId, data, initial, client, cities }: {
 }) {
   const [state, action, pending] = useActionState(updateChannelOrder, initialChannelState);
   const [productId, setProductId] = useState(initial.productId);
-  const [vehicleTypeId, setVehicleTypeId] = useState(initial.vehicle.typeId);
+  const [vehicleTypeId, setVehicleTypeId] = useState(initial.vehicle.typeId ?? "");
   const [brand, setBrand] = useState(initial.vehicle.brand);
   const [model, setModel] = useState(initial.vehicle.model);
   const [color, setColor] = useState(initial.vehicle.color);
   const [duration, setDuration] = useState(initial.durationYears);
-  const product = data.products.find((item) => item.id === productId) ?? data.products[0];
-  const brands = useMemo(() => [...new Set(product.models.map((item) => item.brand))].sort(), [product]);
-  const models = useMemo(() => product.models.filter((item) => item.brand === brand), [product, brand]);
+  // Una orden no cambia de ramo: solo se ofrecen productos del mismo.
+  const isPhone = initial.vehicle.kind === "CELULAR";
+  const products = data.products.filter((item) => kindOfBranch(item.branch) === initial.vehicle.kind);
+  const product = products.find((item) => item.id === productId) ?? products[0];
+  const brands = [...new Set((product?.models ?? []).map((item) => item.brand))].sort();
+  const models = (product?.models ?? []).filter((item) => item.brand === brand);
 
   function changeProduct(nextId: string) {
-    const next = data.products.find((item) => item.id === nextId);
+    const next = products.find((item) => item.id === nextId);
     setProductId(nextId);
+    if (isPhone) return;
     setVehicleTypeId(next?.vehicleTypes[0]?.id ?? "");
     setBrand(next?.models[0]?.brand ?? "");
     setModel(next?.models[0]?.model ?? "");
     setColor(next?.colors[0] ?? "");
   }
 
-  if (!product) return <p className="glass-panel mt-6 p-5 text-sm text-ink-muted">No hay productos vehiculares activos para este canal.</p>;
+  if (!product) return <p className="glass-panel mt-6 p-5 text-sm text-ink-muted">No hay productos activos de este ramo para este canal.</p>;
 
   return (
     <form action={action} className="mt-7 grid gap-5">
       <input type="hidden" name="quoteId" value={quoteId} />
+      <input type="hidden" name="assetKind" value={initial.vehicle.kind} />
       {state.message && <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">{state.message}</p>}
 
       <section className="glass-panel p-5 sm:p-6">
@@ -60,14 +66,21 @@ export function OrderEditor({ quoteId, data, initial, client, cities }: {
       <section className="glass-panel p-5 sm:p-6">
         <Title icon={ShieldCheck} title="Producto y protección" description="Se aplicará la configuración vigente del producto al recalcular." />
         <div className="mt-5 grid gap-3 md:grid-cols-2">
-          {data.products.map((item) => <label key={item.id} className={`cursor-pointer rounded-2xl border p-4 transition-colors ${productId === item.id ? "border-brand/60 bg-brand/10" : "border-line bg-surface-muted hover:border-brand/30"}`}><input className="sr-only" type="radio" name="productId" value={item.id} checked={productId === item.id} onChange={() => changeProduct(item.id)} /><strong className="block text-sm">{item.name}</strong><span className="mt-1 block text-xs text-ink-muted">{item.insurerName}</span></label>)}
+          {products.map((item) => <label key={item.id} className={`cursor-pointer rounded-2xl border p-4 transition-colors ${productId === item.id ? "border-brand/60 bg-brand/10" : "border-line bg-surface-muted hover:border-brand/30"}`}><input className="sr-only" type="radio" name="productId" value={item.id} checked={productId === item.id} onChange={() => changeProduct(item.id)} /><strong className="block text-sm">{item.name}</strong><span className="mt-1 block text-xs text-ink-muted">{item.insurerName}</span></label>)}
         </div>
-        <fieldset className="mt-6"><legend className="text-sm font-bold">Coberturas</legend><div className="mt-3 grid gap-3 md:grid-cols-2">{product.coverages.map((coverage) => <label key={`${productId}-${coverage.id}`} className="flex cursor-pointer gap-3 rounded-xl border border-line bg-surface-muted p-4 text-sm"><input name="coverageIds" type="checkbox" value={coverage.id} defaultChecked={productId === initial.productId ? initial.coverageIds.includes(coverage.id) : true} className="mt-0.5 size-4 accent-brand" /><span><strong>{coverage.name}</strong>{coverage.description && <span className="mt-1 block text-xs text-ink-muted">{coverage.description}</span>}</span></label>)}</div>{state.fields?.coverageIds?.[0] && <p className="mt-2 text-xs text-red-600">{state.fields.coverageIds[0]}</p>}</fieldset>
+        <fieldset className="mt-6"><legend className="text-sm font-bold">Coberturas</legend>{isPhone ? <div className="mt-3"><ClosedCoverages coverages={product.coverages} /></div> : <div className="mt-3 grid gap-3 md:grid-cols-2">{product.coverages.map((coverage) => <label key={`${productId}-${coverage.id}`} className="flex cursor-pointer gap-3 rounded-xl border border-line bg-surface-muted p-4 text-sm"><input name="coverageIds" type="checkbox" value={coverage.id} defaultChecked={productId === initial.productId ? initial.coverageIds.includes(coverage.id) : true} className="mt-0.5 size-4 accent-brand" /><span><strong>{coverage.name}</strong>{coverage.description && <span className="mt-1 block text-xs text-ink-muted">{coverage.description}</span>}</span></label>)}</div>}{state.fields?.coverageIds?.[0] && <p className="mt-2 text-xs text-red-600">{state.fields.coverageIds[0]}</p>}</fieldset>
       </section>
 
       <section className="glass-panel p-5 sm:p-6">
-        <Title icon={CarFront} title="Vehículo" description="El vehículo de esta orden se actualiza y el riesgo se calcula nuevamente." />
-        <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <Title icon={isPhone ? Smartphone : CarFront} title={isPhone ? "Equipo" : "Vehículo"} description={isPhone ? "El equipo de esta orden se actualiza y la cuota se calcula nuevamente." : "El vehículo de esta orden se actualiza y el riesgo se calcula nuevamente."} />
+        {isPhone ? <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <Field label="Marca" error={state.fields?.brand?.[0]}><input name="brand" required maxLength={80} value={brand} onChange={(event) => setBrand(event.target.value)} className={input} /></Field>
+          <Field label="Modelo" error={state.fields?.model?.[0]}><input name="model" required maxLength={80} value={model} onChange={(event) => setModel(event.target.value)} className={input} /></Field>
+          <Field label="IMEI" error={state.fields?.imei?.[0]}><input name="imei" required inputMode="numeric" maxLength={20} defaultValue={initial.vehicle.imei ?? ""} className={input} /></Field>
+          <Field label="Color" error={state.fields?.color?.[0]}><input name="color" required maxLength={50} value={color} onChange={(event) => setColor(event.target.value)} className={input} /></Field>
+          <Field label="Valor asegurado" error={state.fields?.insuredValue?.[0]}><input name="insuredValue" required type="number" min="1" step="0.01" defaultValue={initial.vehicle.insuredValue} className={input} /></Field>
+          <Field label="Estado"><select name="vehicleStatus" defaultValue={initial.vehicle.status} className={input}><option value="NUEVO">Nuevo</option><option value="USADO">Usado</option></select></Field>
+        </div> : <div className="mt-5 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
           <Field label="Tipo de vehículo" error={state.fields?.vehicleTypeId?.[0]}><select name="vehicleTypeId" required value={vehicleTypeId} onChange={(event) => setVehicleTypeId(event.target.value)} className={input}><option value="">Selecciona</option>{product.vehicleTypes.map((item) => <option key={item.id} value={item.id}>{item.description}</option>)}</select></Field>
           <Field label="Marca" error={state.fields?.brand?.[0]}><select name="brand" required value={brand} onChange={(event) => { const next = event.target.value; setBrand(next); setModel(product.models.find((item) => item.brand === next)?.model ?? ""); }} className={input}><option value="">Selecciona</option>{brands.map((item) => <option key={item} value={item}>{item}</option>)}</select></Field>
           <Field label="Modelo" error={state.fields?.model?.[0]}><select name="model" required value={model} onChange={(event) => setModel(event.target.value)} className={input}><option value="">Selecciona</option>{models.map((item) => <option key={`${item.brand}-${item.model}`} value={item.model}>{item.model}</option>)}</select></Field>
@@ -75,9 +88,9 @@ export function OrderEditor({ quoteId, data, initial, client, cities }: {
           <Field label="Color" error={state.fields?.color?.[0]}><select name="color" required value={color} onChange={(event) => setColor(event.target.value)} className={input}><option value="">Selecciona</option>{product.colors.map((item) => <option key={item} value={item}>{title(item)}</option>)}</select></Field>
           <Field label="Valor asegurado" error={state.fields?.insuredValue?.[0]}><input name="insuredValue" required type="number" min="1" step="0.01" defaultValue={initial.vehicle.insuredValue} className={input} /></Field>
           <Field label="Estado"><select name="vehicleStatus" defaultValue={initial.vehicle.status} className={input}><option value="NUEVO">Nuevo</option><option value="USADO">Usado</option></select></Field>
-          <Field label="Uso"><select name="use" defaultValue={initial.vehicle.use} className={input}><option value="PARTICULAR">Particular</option><option value="COMERCIAL">Comercial</option><option value="CORPORATIVO">Corporativo</option></select></Field>
+          <Field label="Uso"><select name="use" defaultValue={initial.vehicle.use ?? "PARTICULAR"} className={input}><option value="PARTICULAR">Particular</option><option value="COMERCIAL">Comercial</option><option value="CORPORATIVO">Corporativo</option></select></Field>
           <Field label="Placa"><input name="plate" maxLength={15} defaultValue={initial.vehicle.plate ?? ""} className={input} /></Field>
-        </div>
+        </div>}
       </section>
 
       <section className="glass-panel p-5 sm:p-6">

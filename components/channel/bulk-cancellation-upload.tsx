@@ -52,7 +52,7 @@ export function BulkCancellationUpload() {
     <div className="mt-7 grid gap-4">
       <section className={card}>
         <h2 className={stepTitle}><span className={stepNumber}>1</span>Plantilla</h2>
-        <p className="mt-1 pl-10 text-xs text-ink-muted">Descarga la plantilla, indica por cada póliza la cédula/RUC, la placa, el producto y el mes de cancelación, y súbela. Máximo 100 filas (.xlsx, hasta 5 MB).</p>
+        <p className="mt-1 pl-10 text-xs text-ink-muted">Descarga la plantilla, indica por cada póliza la cédula/RUC, la placa o el IMEI, el producto y el mes de cancelación, y súbela. Máximo 100 filas (.xlsx, hasta 5 MB).</p>
         <form ref={formRef} action={upload} className="mt-4 flex flex-col gap-3 sm:flex-row sm:pl-10">
           <a href="/canal/cancelaciones/carga-masiva/plantilla" className="inline-flex min-h-11 items-center justify-center gap-2 rounded-full border border-line bg-white px-5 text-sm font-bold text-ink hover:bg-surface-muted">
             <Download className="size-4" />Descargar plantilla
@@ -100,7 +100,7 @@ export function BulkCancellationUpload() {
           <label className="relative mt-4 block">
             <span className="sr-only">Buscar en la carga</span>
             <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
-            <input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Buscar por cliente, cédula, placa, póliza o producto" className="min-h-11 w-full rounded-xl border border-line bg-white pl-10 pr-4 text-sm text-ink outline-none focus:border-brand/60" />
+            <input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Buscar por cliente, cédula, placa, IMEI, póliza o producto" className="min-h-11 w-full rounded-xl border border-line bg-white pl-10 pr-4 text-sm text-ink outline-none focus:border-brand/60" />
           </label>
 
           <div className="mt-4 overflow-x-auto rounded-2xl border border-line">
@@ -109,7 +109,7 @@ export function BulkCancellationUpload() {
                 <tr>
                   <th className="px-3 py-2.5">Fila</th>
                   <th className="px-3 py-2.5">Cliente</th>
-                  <th className="px-3 py-2.5">Placa</th>
+                  <th className="px-3 py-2.5">Placa / IMEI</th>
                   <th className="px-3 py-2.5">Producto</th>
                   <th className="px-3 py-2.5">Póliza</th>
                   <th className="px-3 py-2.5">Cancela desde</th>

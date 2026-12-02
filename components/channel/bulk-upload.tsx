@@ -5,8 +5,9 @@ import { AlertCircle, AlertTriangle, CheckCircle2, Download, FileSpreadsheet, Lo
 import { saveBulkUpload, validateBulkUpload, type BulkUploadState } from "@/app/actions/channel";
 import { ActionTip, iconActionClass } from "@/components/channel/action-tip";
 import type { BulkRowResult } from "@/lib/channel/bulk-orders";
+import { ASSET_LABELS, BRANCH_LABELS, kindOfBranch, type Branch } from "@/lib/quotes/branch";
 
-export type BulkProduct = { id: string; name: string; insurerName: string; coverages: { id: string; name: string }[] };
+export type BulkProduct = { id: string; name: string; insurerName: string; branch: Branch; coverages: { id: string; name: string }[] };
 
 const initial: BulkUploadState = { status: "idle", rows: [] };
 const card = "glass-panel p-5 sm:p-6";
@@ -16,6 +17,9 @@ const stepNumber = "flex size-7 shrink-0 items-center justify-center rounded-ful
 export function BulkUpload({ products }: { products: BulkProduct[] }) {
   const [productId, setProductId] = useState(products.length === 1 ? products[0].id : "");
   const product = products.find((p) => p.id === productId);
+  const kind = kindOfBranch(product?.branch ?? "VEHICULO");
+  const labels = ASSET_LABELS[kind];
+  const severalBranches = new Set(products.map((p) => p.branch)).size > 1;
   const [state, upload, uploading] = useActionState(validateBulkUpload, initial);
   const [rows, setRows] = useState<BulkRowResult[]>([]);
   const [shownState, setShownState] = useState(state);
@@ -46,7 +50,7 @@ export function BulkUpload({ products }: { products: BulkProduct[] }) {
   const filtered = useMemo(() => {
     const q = term.trim().toLowerCase();
     if (!q) return rows;
-    return rows.filter((r) => [r.data.name, r.data.identification, r.data.plate, r.data.brand, r.data.model, r.data.email].some((v) => v.toLowerCase().includes(q)));
+    return rows.filter((r) => [r.data.name, r.data.identification, r.data.plate, r.data.imei, r.data.brand, r.data.model, r.data.email].some((v) => v?.toLowerCase().includes(q)));
   }, [rows, term]);
 
   // Mientras se guardan y envían los certificados, avisar antes de salir de la página.
@@ -85,7 +89,7 @@ export function BulkUpload({ products }: { products: BulkProduct[] }) {
             <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-ink-subtle">Producto</span>
             <select value={productId} onChange={(e) => selectProduct(e.target.value)} disabled={uploading || saving} className="min-h-11 rounded-xl border border-line bg-white px-3 text-sm text-ink outline-none focus:border-brand/60">
               <option value="">Selecciona un producto</option>
-              {products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.insurerName}</option>)}
+              {products.map((p) => <option key={p.id} value={p.id}>{p.name} · {p.insurerName}{severalBranches && ` · ${BRANCH_LABELS[p.branch]}`}</option>)}
             </select>
           </label>
           {product && !product.coverages.length && <p className="mt-2 text-xs text-red-600">Este producto no tiene coberturas activas; pide a la aseguradora que las configure.</p>}
@@ -154,7 +158,7 @@ export function BulkUpload({ products }: { products: BulkProduct[] }) {
           <label className="relative mt-4 block">
             <span className="sr-only">Buscar en la carga</span>
             <Search className="pointer-events-none absolute left-3.5 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
-            <input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Buscar por cliente, cédula, correo, placa, marca o modelo" className="min-h-11 w-full rounded-xl border border-line bg-white pl-10 pr-4 text-sm text-ink outline-none focus:border-brand/60" />
+            <input value={term} onChange={(e) => setTerm(e.target.value)} placeholder="Buscar por cliente, cédula, correo, placa o IMEI, marca o modelo" className="min-h-11 w-full rounded-xl border border-line bg-white pl-10 pr-4 text-sm text-ink outline-none focus:border-brand/60" />
           </label>
 
           <div className="mt-4 overflow-x-auto rounded-2xl border border-line">
@@ -163,8 +167,8 @@ export function BulkUpload({ products }: { products: BulkProduct[] }) {
                 <tr>
                   <th className="px-3 py-2.5">Fila</th>
                   <th className="px-3 py-2.5">Cliente</th>
-                  <th className="px-3 py-2.5">Vehículo</th>
-                  <th className="px-3 py-2.5">Placa</th>
+                  <th className="px-3 py-2.5">{labels.asset}</th>
+                  <th className="px-3 py-2.5">{labels.id}</th>
                   <th className="px-3 py-2.5 text-right">Valor asegurado</th>
                   <th className="px-3 py-2.5">Vigencia</th>
                   <th className="px-3 py-2.5">Estado</th>
@@ -177,7 +181,7 @@ export function BulkUpload({ products }: { products: BulkProduct[] }) {
                     <td className="px-3 py-3 font-semibold text-ink-subtle">{r.row}</td>
                     <td className="px-3 py-3"><p className="font-semibold text-ink">{r.data.name || "—"}</p><p className="text-ink-subtle">{r.data.identification}</p></td>
                     <td className="px-3 py-3 text-ink-muted">{r.data.brand} {r.data.model} {r.data.year}</td>
-                    <td className="px-3 py-3 font-semibold uppercase tracking-wider text-ink">{r.data.plate || "—"}</td>
+                    <td className="px-3 py-3 font-semibold uppercase tracking-wider text-ink">{(kind === "CELULAR" ? r.data.imei : r.data.plate) || "—"}</td>
                     <td className="px-3 py-3 text-right font-semibold text-ink">{money(r.data.insuredValue)}</td>
                     <td className="px-3 py-3 text-ink-muted">{r.data.durationYears ? `${r.data.durationYears} ${r.data.durationYears === "1" ? "año" : "años"}` : "—"}<span className="block text-ink-subtle">desde {day(r.data.startDate)}</span></td>
                     <td className="px-3 py-3">

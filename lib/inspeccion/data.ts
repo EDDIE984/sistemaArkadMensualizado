@@ -11,6 +11,7 @@ import {
   type Carroceria,
   type SlotCode,
 } from "@/lib/inspeccion/slots";
+import type { AssetKind } from "@/lib/quotes/branch";
 import { isSeveridad, type Severidad } from "@/lib/inspeccion/labels";
 import type {
   AnalisisEstadoRollup,
@@ -40,6 +41,7 @@ export type QuoteOwnership = {
   clienteId: string;
   canalId: string | null;
   origen: "AUTOGESTION" | "CANAL";
+  kind: AssetKind;
 };
 
 /**
@@ -55,7 +57,7 @@ export async function assertQuoteOwnership(
   const db = createAdminClient();
   const { data: quote } = await db
     .from("cotizacion")
-    .select("id,cliente_id,canal_id,origen")
+    .select("id,cliente_id,canal_id,origen,vehiculo(tipo_bien)")
     .eq("id", cotizacionId)
     .maybeSingle();
 
@@ -78,6 +80,7 @@ export async function assertQuoteOwnership(
     clienteId: quote.cliente_id,
     canalId: quote.canal_id,
     origen: quote.origen,
+    kind: first(quote.vehiculo)?.tipo_bien === "CELULAR" ? "CELULAR" : "VEHICULO",
   };
 }
 
@@ -189,6 +192,7 @@ export type InspeccionFiltro = {
   desde?: string | null; // 'YYYY-MM-DD'
   hasta?: string | null;
   revision?: EstadoRevision | null;
+  /** Placa o IMEI. */
   placa?: string | null;
 };
 
@@ -205,7 +209,9 @@ function severidadFromRank(rank: number): Severidad | null {
 type ListaRow = {
   id: string;
   cotizacion_id: string;
+  tipo_bien: AssetKind;
   placa: string | null;
+  imei: string | null;
   carroceria: string;
   analisis_estado: string | null;
   estado_revision: string | null;
@@ -256,7 +262,7 @@ export async function loadInspeccionesListForInsurer(
     else kpis.pendientes += n;
   }
 
-  // Lista: aplica también el filtro de revisión y placa.
+  // Lista: aplica también el filtro de revisión y de placa o IMEI.
   const listWhere = [...where];
   const listParams = [...params];
   if (filtro.revision) {
@@ -265,16 +271,16 @@ export async function loadInspeccionesListForInsurer(
   }
   if (filtro.placa && filtro.placa.trim()) {
     listParams.push(`%${filtro.placa.trim()}%`);
-    listWhere.push(`v.placa ilike $${listParams.length}`);
+    listWhere.push(`(v.placa ilike $${listParams.length} or v.imei ilike $${listParams.length})`);
   }
 
   const rows = await pool.query<ListaRow>(
-    `select i.id, i.cotizacion_id, v.placa, i.carroceria, i.analisis_estado, i.estado_revision,
+    `select i.id, i.cotizacion_id, v.tipo_bien, v.placa, v.imei, i.carroceria, i.analisis_estado, i.estado_revision,
             i.completada_en::text as completada_en,
             coalesce(u.email, cl.email) as creado_por,
             (select f.storage_path from inspeccion_foto f
               where f.inspeccion_id = i.id
-              order by (f.slot = 'FRENTE') desc, f.creado_en asc limit 1) as miniatura_path,
+              order by (f.slot in ('FRENTE','CEL_FRENTE')) desc, f.creado_en asc limit 1) as miniatura_path,
             (select count(*) from inspeccion_dano d
                join inspeccion_foto f2 on f2.id = d.inspeccion_foto_id
               where f2.inspeccion_id = i.id) as danos_total,
@@ -307,7 +313,8 @@ export async function loadInspeccionesListForInsurer(
   const items: InspeccionListaItem[] = rows.rows.map((r) => ({
     id: r.id,
     cotizacionId: r.cotizacion_id,
-    placa: r.placa,
+    kind: r.tipo_bien,
+    identificador: r.imei ?? r.placa,
     carroceria: (isCarroceria(r.carroceria) ? r.carroceria : "SEDAN") as Carroceria,
     miniaturaUrl: r.miniatura_path ? urlByPath.get(r.miniatura_path) ?? null : null,
     analisisEstado: rollupAnalisis(r.analisis_estado),
@@ -342,7 +349,7 @@ export async function loadInspeccionRevisionForInsurer(
        revisor:revisado_por_usuario_id ( nombre ),
        cotizacion:cotizacion_id (
          aseguradora_id, cotizacion_id:id,
-         vehiculo:vehiculo_id ( marca, modelo, anio, color, placa, valor_asegurado, estado_vh, uso ),
+         vehiculo:vehiculo_id ( tipo_bien, marca, modelo, anio, color, placa, imei, valor_asegurado, estado_vh, uso ),
          cliente:cliente_id ( nombre_razon_social, identificacion, email, telefono, ciudad:ciudad_id ( nombre, provincia ) ),
          usuario:usuario_id ( nombre )
        ),
@@ -446,11 +453,13 @@ export async function loadInspeccionRevisionForInsurer(
     revisionMotivo: insp.revision_motivo ?? null,
     revisorNombre: revisor?.nombre ?? null,
     vehiculo: {
+      kind: veh?.tipo_bien === "CELULAR" ? "CELULAR" : "VEHICULO",
       marca: veh?.marca ?? "",
       modelo: veh?.modelo ?? "",
       anio: veh?.anio ?? null,
       color: veh?.color ?? null,
       placa: veh?.placa ?? null,
+      imei: veh?.imei ?? null,
       valorAsegurado: Number(veh?.valor_asegurado ?? 0),
       estadoVh: veh?.estado_vh ?? "",
       uso: veh?.uso ?? "",

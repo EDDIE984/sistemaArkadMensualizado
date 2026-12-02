@@ -13,7 +13,9 @@ import { INSPECCION_BUCKET } from "@/lib/inspeccion/data";
 import { SLOT_LABELS, type SlotCode } from "@/lib/inspeccion/slots";
 import {
   ACCIONES,
+  ACCIONES_CELULAR,
   DANO_TIPOS,
+  DANO_TIPOS_CELULAR,
   SEV_COLOR,
   SEVERIDADES,
   TIPO_LABEL,
@@ -69,7 +71,7 @@ const analisisSchema = z.object({
 
 type Dano = z.infer<typeof analisisSchema>["danos"][number];
 
-const JSON_SCHEMA = {
+const jsonSchema = (tipos: readonly string[], acciones: readonly string[], piezaEjemplo: string) => ({
   type: "object",
   additionalProperties: false,
   required: ["danos"],
@@ -82,10 +84,10 @@ const JSON_SCHEMA = {
         additionalProperties: false,
         required: ["tipo", "severidad", "accion_recomendada", "pieza", "descripcion", "confianza", "bbox"],
         properties: {
-          tipo: { type: "string", enum: [...DANO_TIPOS] },
+          tipo: { type: "string", enum: [...tipos] },
           severidad: { type: "string", enum: [...SEVERIDADES] },
-          accion_recomendada: { type: "string", enum: [...ACCIONES] },
-          pieza: { type: "string", description: "Pieza afectada, ej. 'parachoque delantero', 'puerta delantera izquierda'." },
+          accion_recomendada: { type: "string", enum: [...acciones] },
+          pieza: { type: "string", description: `Pieza afectada, ej. ${piezaEjemplo}.` },
           descripcion: { type: "string", description: "Descripción breve del daño en español." },
           confianza: { type: "number", description: "Confianza de la detección, 0 a 1." },
           bbox: {
@@ -104,9 +106,12 @@ const JSON_SCHEMA = {
       },
     },
   },
-} as const;
+}) as const;
 
-const SYSTEM_PROMPT = [
+const VEHICLE_SCHEMA = jsonSchema(DANO_TIPOS, ACCIONES, "'parachoque delantero', 'puerta delantera izquierda'");
+const PHONE_SCHEMA = jsonSchema(DANO_TIPOS_CELULAR, ACCIONES_CELULAR, "'pantalla', 'tapa trasera', 'marco lateral', 'puerto de carga'");
+
+const VEHICLE_PROMPT = [
   "Eres un perito de siniestros de vehículos. Analizas una sola fotografía y devuelves los daños VISIBLES en ella.",
   "Reglas:",
   "- Devuelve `danos: []` si no hay ningún daño claramente visible.",
@@ -115,6 +120,20 @@ const SYSTEM_PROMPT = [
   "- Severidad: LEVE = superficial/estético (rayón leve, marca de rozadura); MODERADA = requiere trabajo de chapa y/o pintura; GRAVE = pieza a reemplazar, cristal roto, o compromete estructura/seguridad.",
   "- `accion_recomendada` coherente con tipo y severidad (PULIR para rayón leve, PINTAR si se saltó la pintura, REPARAR chapa, REEMPLAZAR pieza rota/faltante o cristal, REVISAR si hay duda).",
   "- No inventes daños que no se ven. No reportes suciedad, reflejos, sombras ni el estado normal de uso como daño.",
+  "- Responde SIEMPRE en el formato JSON indicado, en español.",
+].join("\n");
+
+const PHONE_PROMPT = [
+  "Eres un perito de siniestros de equipos celulares. Analizas una sola fotografía y devuelves los daños VISIBLES en el equipo.",
+  "Reglas:",
+  "- Devuelve `danos: []` si no hay ningún daño claramente visible.",
+  "- Un elemento por cada daño distinto (no agrupes daños separados; no dupliques el mismo daño).",
+  "- `bbox` normalizado 0..1 respecto al ancho y alto de la imagen que ves, lo más ajustado posible al daño.",
+  "- Severidad: LEVE = estético (rayón o marca superficial); MODERADA = golpe, hundimiento o fisura que no impide usar el equipo; GRAVE = pantalla o tapa rota, pieza faltante, carcasa doblada, o indicios de líquido o corrosión.",
+  "- Usa CRISTAL_ROTO para la pantalla, la tapa trasera o los lentes de cámara rotos; CORROSION para óxido o líquido en el puerto de carga; DESALINEACION para carcasa doblada o pantalla levantada.",
+  "- `accion_recomendada` coherente con tipo y severidad (REPARAR lo recuperable, REEMPLAZAR pantalla, tapa o pieza rota o faltante, REVISAR si hay duda o el daño es solo estético).",
+  "- Analiza solo el equipo: ignora lo que muestra la pantalla (incluido el IMEI), la funda, la mano y el fondo.",
+  "- No inventes daños que no se ven. No reportes suciedad, huellas, reflejos ni sombras como daño.",
   "- Responde SIEMPRE en el formato JSON indicado, en español.",
 ].join("\n");
 
@@ -144,17 +163,18 @@ function escapeXml(value: string): string {
 /* ------------------------------------------------------------------ */
 
 async function requestDanos(input: { dataUri: string; slot: SlotCode; carroceria: string }): Promise<Dano[]> {
+  const phone = input.carroceria === "CELULAR";
   const completion = await openai().chat.completions.create({
     model: MODEL,
     max_tokens: 2000,
     messages: [
-      { role: "system", content: SYSTEM_PROMPT },
+      { role: "system", content: phone ? PHONE_PROMPT : VEHICLE_PROMPT },
       {
         role: "user",
         content: [
           {
             type: "text",
-            text: `Foto: ${SLOT_LABELS[input.slot] ?? input.slot} de un vehículo tipo ${input.carroceria}. Detecta y ubica los daños visibles.`,
+            text: `Foto: ${SLOT_LABELS[input.slot] ?? input.slot} de un ${phone ? "equipo celular" : `vehículo tipo ${input.carroceria}`}. Detecta y ubica los daños visibles.`,
           },
           { type: "image_url", image_url: { url: input.dataUri, detail: "high" } },
         ],
@@ -162,7 +182,7 @@ async function requestDanos(input: { dataUri: string; slot: SlotCode; carroceria
     ],
     response_format: {
       type: "json_schema",
-      json_schema: { name: "analisis_danos", strict: true, schema: JSON_SCHEMA },
+      json_schema: { name: "analisis_danos", strict: true, schema: phone ? PHONE_SCHEMA : VEHICLE_SCHEMA },
     },
   });
 

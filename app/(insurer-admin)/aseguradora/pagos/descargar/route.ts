@@ -3,6 +3,7 @@ import { requireInsurerAdmin } from "@/lib/auth/session";
 import { insurerPaymentFiltersSchema, methodLabel } from "@/lib/insurer/payment-types";
 import { getAllInsurerPayments } from "@/lib/insurer/payments";
 import { resolveInsurerSummaryScope } from "@/lib/insurer/summary-scope";
+import { branchName, branchOfKind } from "@/lib/quotes/branch";
 import { addSheet } from "@/lib/reports/xlsx-sheet";
 
 export const runtime = "nodejs";
@@ -17,13 +18,14 @@ const dateLabel = (iso: string) => iso.split("-").reverse().join("/");
 export async function GET(request: Request) {
   const session = await requireInsurerAdmin();
   const url = new URL(request.url);
-  const { scope, selectedChannelId, selectedProductIds } = await resolveInsurerSummaryScope(session.insurerId!, {
+  const { scope, selectedBranch, selectedChannelId, selectedProductIds } = await resolveInsurerSummaryScope(session.insurerId!, {
+    ramo: url.searchParams.get("ramo") ?? undefined,
     canal: url.searchParams.get("canal") ?? undefined,
     productos: url.searchParams.getAll("productos"),
   });
   const parsed = insurerPaymentFiltersSchema.safeParse({
     from: url.searchParams.get("desde"), to: url.searchParams.get("hasta"),
-    channel: selectedChannelId, products: selectedProductIds,
+    branch: selectedBranch, channel: selectedChannelId, products: selectedProductIds,
     reconciliation: url.searchParams.get("conciliacion") ?? "TODOS", method: url.searchParams.get("metodo") ?? "TODOS",
   });
   if (!parsed.success) return new Response("Filtros inválidos.", { status: 400 });
@@ -39,7 +41,9 @@ export async function GET(request: Request) {
     { header: "Cédula / RUC", key: "identification", width: 15 },
     { header: "Correo", key: "email", width: 28 },
     { header: "Nº póliza", key: "policy", width: 12 },
+    { header: "Ramo", key: "branch", width: 18 },
     { header: "Placa", key: "plate", width: 11 },
+    { header: "IMEI", key: "imei", width: 18 },
     { header: "Marca", key: "brand", width: 14 },
     { header: "Modelo", key: "model", width: 16 },
     { header: "Producto", key: "product", width: 20 },
@@ -54,7 +58,7 @@ export async function GET(request: Request) {
     { header: "Conciliado el", key: "reconciledAt", width: 13, numFmt: DATE },
     { header: "Conciliado por", key: "reconciledBy", width: 22 },
   ], rows.map((r) => ({
-    ...r, plate: r.plate?.toUpperCase() ?? null, paidOn: toDate(r.paidOn), due: toDate(r.due), method: methodLabel(r.method),
+    ...r, branch: branchName(branchOfKind(r.kind ?? "VEHICULO")), plate: r.plate?.toUpperCase() ?? null, paidOn: toDate(r.paidOn), due: toDate(r.due), method: methodLabel(r.method),
     status: r.reconciledAt ? "Conciliado" : "Por conciliar", reconciledAt: toDate(r.reconciledAt),
   })));
 

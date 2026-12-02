@@ -2,7 +2,7 @@
 
 Registro de lo que está **comprometido o propuesto, pero aún no implementado**. Actualizar este archivo cuando un punto se complete (moverlo a "Completado" con la fecha) o cuando aparezca un pendiente nuevo.
 
-_Última actualización: 2026-10-20_
+_Última actualización: 2026-12-02_
 
 ---
 
@@ -65,6 +65,8 @@ Compromisos presentados a las aseguradoras en la presentación comercial (slides
 ## 5. Módulos en curso
 
 - [ ] **Módulo de Cobranzas con IA**: plan completo pausado en `.claude/plans/modulo-cobranzas-ia.md`; existe un mockup de demostración.
+- [ ] **Ramo Asistencia Celular**: migración ya aplicada en producción (verificada 2026-12-02: 1 ramo, 12 coberturas). Ramo activado a Aseguradora Demo (`ASEGURADORA_RAMO`, verificado 2026-12-02). Prueba del usuario reportada sin errores. Falta desplegar y confirmar en producción los dos productos, con un cliente que tenga pólizas de ambos ramos.
+- [ ] **Asistencia Celular · datos por definir con la aseguradora**: porcentajes de depreciación de celulares (sin ellos el producto no cotiza).
 - [ ] **Inspección con IA**: falta la prueba completa de punta a punta (captura → análisis → revisión de la aseguradora).
 
 ---

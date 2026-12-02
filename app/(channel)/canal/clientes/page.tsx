@@ -1,11 +1,12 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Building2, CalendarRange, Car, ChevronRight, Eye, EyeOff, FileText, Package, RectangleHorizontal, Search, SearchX, UsersRound, X } from "lucide-react";
+import { Building2, CalendarRange, ChevronRight, Eye, EyeOff, FileText, Package, Search, SearchX, UsersRound, X } from "lucide-react";
 import { AdminPage } from "@/components/admin/admin-ui";
 import { ActionTip, iconActionClass } from "@/components/channel/action-tip";
-import { Meta } from "@/components/channel/order-meta";
+import { AssetMeta, Meta } from "@/components/channel/order-meta";
 import { StatusPill } from "@/components/channel/order-status-pill";
 import { ResendCertificateButton } from "@/components/channel/resend-certificate-button";
+import { BranchPill } from "@/components/policy/branch-pill";
 import { requireChannelUser } from "@/lib/auth/session";
 import { normalizeEcuadorPhone } from "@/lib/certificates/send";
 import { ORDER_SEARCH_LIMIT, searchRegisteredOrders, type ChannelOrderResult } from "@/lib/channel/order-search";
@@ -30,7 +31,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
           <label className="relative min-w-0 flex-1">
             <span className="sr-only">Buscar Órdenes de Emisión</span>
             <Search className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-ink-subtle" />
-            <input name="q" defaultValue={term} autoFocus placeholder="Nombre del cliente, cédula/RUC, placa, marca, modelo, producto o aseguradora" className="min-h-12 w-full rounded-xl border border-line bg-white pl-11 pr-4 text-sm text-ink outline-none focus:border-brand/60" />
+            <input name="q" defaultValue={term} autoFocus placeholder="Nombre del cliente, cédula/RUC, placa, IMEI, marca, modelo, producto, aseguradora o ramo" className="min-h-12 w-full rounded-xl border border-line bg-white pl-11 pr-4 text-sm text-ink outline-none focus:border-brand/60" />
           </label>
           <button className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-ink px-6 text-sm font-bold text-white hover:bg-ink-strong">
             <Search className="size-4" />Buscar
@@ -42,16 +43,16 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
           )}
         </div>
         <div className="mt-3 flex flex-wrap gap-1.5 text-[10.5px] font-semibold text-ink-subtle">
-          {["Cliente", "Cédula / RUC", "Placa", "Marca", "Modelo", "Producto", "Aseguradora"].map((f) => (
+          {["Cliente", "Cédula / RUC", "Placa", "IMEI", "Marca", "Modelo", "Producto", "Aseguradora", "Ramo"].map((f) => (
             <span key={f} className="rounded-full border border-line bg-surface-muted px-2.5 py-0.5">{f}</span>
           ))}
         </div>
       </form>
 
       {!result ? (
-        <EmptyState icon={UsersRound} title="Busca para ver la cartera" text="Escribe el nombre del cliente, su cédula o RUC, la placa, la marca o el modelo del vehículo, el producto o la aseguradora." />
+        <EmptyState icon={UsersRound} title="Busca para ver la cartera" text="Escribe el nombre del cliente, su cédula o RUC, la placa o el IMEI, la marca o el modelo, el producto, la aseguradora o el ramo." />
       ) : !result.orders.length ? (
-        <EmptyState icon={SearchX} title={`Sin resultados para "${term}"`} text="Revisa lo que escribiste o intenta con otro dato del cliente o del vehículo." />
+        <EmptyState icon={SearchX} title={`Sin resultados para "${term}"`} text="Revisa lo que escribiste o intenta con otro dato del cliente o del bien asegurado." />
       ) : (
         <>
           <p className="mt-5 text-xs font-bold uppercase tracking-[0.14em] text-ink-subtle">
@@ -79,6 +80,7 @@ function OrderCard({ order: o, term }: { order: ChannelOrderResult; term: string
             <p className="text-xs text-ink-subtle">{o.identification ?? "Sin identificación"}</p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <BranchPill kind={o.kind} />
             <StatusPill status={o.status} policy={o.policyNumber} policyStatus={o.policyStatus} />
             <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-muted px-2.5 py-0.5 text-[11px] text-ink-muted">
               <FileText className="size-3 text-brand-text" aria-hidden="true" />{o.certificateNumber ?? "Sin certificado"}
@@ -89,8 +91,7 @@ function OrderCard({ order: o, term }: { order: ChannelOrderResult; term: string
           </div>
         </div>
         <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 min-[480px]:grid-cols-2 md:flex md:flex-wrap md:gap-x-8 md:gap-y-4">
-          <Meta icon={Car} label="Vehículo" value={vehicle || "—"} />
-          <Meta icon={RectangleHorizontal} label="Placa" value={o.plate ? o.plate.toUpperCase() : "Sin placa"} mono={Boolean(o.plate)} />
+          <AssetMeta kind={o.kind} name={vehicle} plate={o.plate} imei={o.imei} />
           <Meta icon={Package} label="Producto" value={o.product ?? "—"} />
           <Meta icon={Building2} label="Aseguradora" value={o.insurer ?? "—"} />
         </dl>

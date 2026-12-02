@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { IMEI_PATTERN, normalizeImei } from "@/lib/quotes/branch";
 
 /** Reglas del cliente asistido por canal (alta manual y carga masiva). */
 export const clientSchema = z.object({
@@ -51,3 +52,10 @@ export const bulkRowSchema = z.object({
   startDate: z.string().date("Fecha de inicio de vigencia inválida."),
 });
 export type BulkRow = z.infer<typeof bulkRowSchema>;
+
+/** Fila de Asistencia Celular: IMEI en lugar de tipo, año, uso y placa. */
+export const phoneBulkRowSchema = bulkRowSchema.omit({ vehicleType: true, year: true, use: true, plate: true }).extend({
+  imei: z.string().transform(normalizeImei).refine((v) => IMEI_PATTERN.test(v), "IMEI: 15 dígitos."),
+});
+export type PhoneBulkRow = z.infer<typeof phoneBulkRowSchema>;
+export type BulkField = keyof BulkRow | keyof PhoneBulkRow;

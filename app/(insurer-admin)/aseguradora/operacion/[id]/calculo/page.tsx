@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowLeft, CheckCircle2 } from "lucide-react";
 import { AdminPage } from "@/components/admin/admin-ui";
 import { requireInsurerAdmin } from "@/lib/auth/session";
+import { monthlyRateLabel } from "@/lib/quotes/branch";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const metadata: Metadata = { title: "Detalle del cálculo | Kuantiq", robots: { index: false, follow: false } };
@@ -44,7 +45,7 @@ export default async function CalculoDetalle({
 
   const { data: quote } = await db
     .from("cotizacion")
-    .select("id,estado,origen,anios_vigencia,tasa_promedio,nivel_riesgo,cuota_fija_mensual,comision_canal_pct,fecha_inicio_vigencia,fecha_fin_vigencia,total_dias,creado_en,cliente(nombre_razon_social,identificacion),producto(nombre),vehiculo(marca,modelo,anio,valor_asegurado,estado_vh,uso)")
+    .select("id,estado,origen,anios_vigencia,tasa_promedio,nivel_riesgo,cuota_fija_mensual,comision_canal_pct,fecha_inicio_vigencia,fecha_fin_vigencia,total_dias,creado_en,cliente(nombre_razon_social,identificacion),producto(nombre),vehiculo(tipo_bien,imei,marca,modelo,anio,valor_asegurado,estado_vh,uso)")
     .eq("id", id)
     .eq("aseguradora_id", insurerId)
     .maybeSingle();
@@ -56,7 +57,7 @@ export default async function CalculoDetalle({
       .eq("cotizacion_id", id)
       .order("mes"),
     db.from("cotizacion_cobertura")
-      .select("valor_aplicado,producto_cobertura(cobertura_base(nombre))")
+      .select("valor_aplicado,condicion_aplicada,producto_cobertura(cobertura_base(nombre))")
       .eq("cotizacion_id", id),
     db.from("poliza").select("numero_poliza").eq("cotizacion_id", id).maybeSingle(),
   ]);
@@ -65,6 +66,7 @@ export default async function CalculoDetalle({
   const totals = Object.fromEntries(
     NUM_COLS.map((col) => [col, rows.reduce((sum, r) => sum + Number(r[col]), 0)]),
   ) as Record<(typeof NUM_COLS)[number], number>;
+  const phone = rel(quote.vehiculo, "tipo_bien") === "CELULAR";
   const commissionPct = quote.comision_canal_pct == null ? null : Number(quote.comision_canal_pct);
 
   return (
@@ -94,12 +96,14 @@ export default async function CalculoDetalle({
         <Info label="Cliente" value={rel(quote.cliente, "nombre_razon_social")} detail={rel(quote.cliente, "identificacion")} />
         <Info label="Producto" value={rel(quote.producto, "nombre")} detail={`Estado: ${quote.estado}${policy?.numero_poliza ? ` · Póliza ${policy.numero_poliza}` : ""}`} />
         <Info
-          label="Vehículo"
+          label={phone ? "Equipo" : "Vehículo"}
           value={`${rel(quote.vehiculo, "marca")} ${rel(quote.vehiculo, "modelo")}`}
-          detail={`${rel(quote.vehiculo, "anio")} · ${rel(quote.vehiculo, "estado_vh")} · ${money(rel(quote.vehiculo, "valor_asegurado"))}`}
+          detail={`${phone ? `IMEI ${rel(quote.vehiculo, "imei")}` : rel(quote.vehiculo, "anio")} · ${rel(quote.vehiculo, "estado_vh")} · ${money(rel(quote.vehiculo, "valor_asegurado"))}`}
         />
         <Info label="Vigencia" value={`${quote.anios_vigencia} años · ${rows.length} cuotas`} detail={vigencia(quote.fecha_inicio_vigencia, quote.fecha_fin_vigencia, quote.total_dias)} />
-        <Info label="Tasa promedio" value={pct(Number(quote.tasa_promedio), 2)} detail={`Nivel de riesgo ${quote.nivel_riesgo}`} />
+        {phone
+          ? <Info label="Tasa mensual" value={monthlyRateLabel(quote.tasa_promedio)} detail={`${pct(Number(quote.tasa_promedio), 2)} anual`} />
+          : <Info label="Tasa promedio" value={pct(Number(quote.tasa_promedio), 2)} detail={`Nivel de riesgo ${quote.nivel_riesgo}`} />}
         <Info label="Comisión del canal" value={commissionPct == null ? "Sin calcular" : pct(commissionPct, 2)} detail={commissionPct == null ? "Recalcula la cotización" : `${money(totals.comision_canal)} en total`} highlight={commissionPct == null} />
         <Info label="Cuota fija mensual" value={money(Number(quote.cuota_fija_mensual))} detail="Pago nivelado del cliente" />
         <Info label="Prima neta total" value={money(totals.prima_neta_mes)} detail={`Prima total ${money(totals.prima_total_mes)}`} />
@@ -110,7 +114,7 @@ export default async function CalculoDetalle({
           {coverages.map((c, i) => (
             <span key={i} className="rounded-full border border-line bg-surface-muted px-3 py-1.5 text-xs text-ink/80">
               {nested(c.producto_cobertura, "cobertura_base", "nombre")}
-              {c.valor_aplicado != null && <span className="ml-1.5 text-ink-subtle">· {String(c.valor_aplicado)}</span>}
+              {(c.condicion_aplicada ?? c.valor_aplicado) != null && <span className="ml-1.5 text-ink-subtle">· {String(c.condicion_aplicada ?? c.valor_aplicado)}</span>}
             </span>
           ))}
         </section>

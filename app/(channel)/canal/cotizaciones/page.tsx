@@ -1,16 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { Building2, CalendarRange, Car, CheckCircle2, Eye, FileClock, Package, RectangleHorizontal, Search, X } from "lucide-react";
+import { Building2, CalendarRange, CheckCircle2, Eye, FileClock, Package, Search, X } from "lucide-react";
 import { AdminPage } from "@/components/admin/admin-ui";
 import { ActionTip, iconActionClass } from "@/components/channel/action-tip";
 import { DeleteOrderButton } from "@/components/channel/delete-order-button";
-import { Meta } from "@/components/channel/order-meta";
+import { AssetMeta, Meta } from "@/components/channel/order-meta";
 import { RegisterInsuranceButton } from "@/components/channel/register-insurance-button";
+import { BranchPill } from "@/components/policy/branch-pill";
 import { requireChannelUser } from "@/lib/auth/session";
 import { searchPendingOrderIds } from "@/lib/channel/order-search";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const metadata: Metadata = { title: "Órdenes de Emisión del canal | Kuantiq", robots: { index: false, follow: false } };
+
+const ID_BLOCK = 100;
 
 export default async function Page({ searchParams }: { searchParams: Promise<{ q?: string; eliminada?: string; registradas?: string }> }) {
   const s = await requireChannelUser();
@@ -19,19 +22,17 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
   const term = q.trim();
 
   // El canal solo trabaja sobre las Órdenes de Emisión pendientes.
-  let query = createAdminClient()
+  const pending = () => createAdminClient()
     .from("cotizacion")
-    .select("id,creado_en,cuota_fija_mensual,fecha_inicio_vigencia,fecha_fin_vigencia,cliente!inner(nombre_razon_social,identificacion),vehiculo(marca,modelo,placa),producto(nombre),aseguradora(nombre_comercial)")
+    .select("id,creado_en,cuota_fija_mensual,fecha_inicio_vigencia,fecha_fin_vigencia,cliente!inner(nombre_razon_social,identificacion),vehiculo(tipo_bien,marca,modelo,placa,imei),producto(nombre),aseguradora(nombre_comercial)")
     .eq("canal_id", s.channelId!)
     .eq("estado", "PENDIENTE")
     .order("creado_en", { ascending: false });
-  if (term) {
-    const ids = await searchPendingOrderIds(s.channelId!, term);
-    // Sin coincidencias se envía un UUID imposible para que `.in()` devuelva vacío.
-    query = query.in("id", ids.length ? ids : ["00000000-0000-0000-0000-000000000000"]);
-  }
-  const { data } = await query;
-  const orders = data || [];
+  const ids = term ? await searchPendingOrderIds(s.channelId!, term) : null;
+  // Los ids viajan en la URL de la consulta: se piden por bloques para no exceder su límite.
+  const blocks = ids ? Array.from({ length: Math.ceil(ids.length / ID_BLOCK) }, (_, i) => ids.slice(i * ID_BLOCK, (i + 1) * ID_BLOCK)) : null;
+  const results = await Promise.all(blocks ? blocks.map((block) => pending().in("id", block)) : [pending()]);
+  const orders = results.flatMap((result) => result.data || []);
 
   return (
     <AdminPage
@@ -57,8 +58,8 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
 
       <form className="mt-7 flex flex-col gap-3 sm:flex-row">
         <label className="min-w-0 flex-1">
-          <span className="sr-only">Buscar por cliente, cédula, placa, marca, modelo, producto o aseguradora</span>
-          <input name="q" defaultValue={term} placeholder="Buscar por cliente, cédula, placa, marca, modelo, producto o aseguradora" className="min-h-12 w-full rounded-xl border border-line bg-white px-4 text-sm text-ink outline-none focus:border-brand/60" />
+          <span className="sr-only">Buscar por cliente, cédula, placa, IMEI, marca, modelo, producto, aseguradora o ramo</span>
+          <input name="q" defaultValue={term} placeholder="Buscar por cliente, cédula, placa, IMEI, marca, modelo, producto, aseguradora o ramo" className="min-h-12 w-full rounded-xl border border-line bg-white px-4 text-sm text-ink outline-none focus:border-brand/60" />
         </label>
         <button className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-ink px-5 text-sm font-bold text-white">
           <Search className="size-4" />Buscar
@@ -77,24 +78,27 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
       <section className="mt-3 grid gap-3">
         {orders.map((x) => {
           const client = rel(x.cliente, "nombre_razon_social");
-          const rawPlate = rel(x.vehiculo, "placa");
-          const plate = rawPlate === "—" || rawPlate === "null" ? null : rawPlate.toUpperCase();
-          const vehicle = `${rel(x.vehiculo, "marca")} ${rel(x.vehiculo, "modelo")}`;
+          const asset = Array.isArray(x.vehiculo) ? x.vehiculo[0] : x.vehiculo;
+          const kind = asset?.tipo_bien === "CELULAR" ? "CELULAR" : "VEHICULO";
+          const id = kind === "CELULAR" ? asset?.imei : asset?.placa?.toUpperCase();
+          const vehicle = `${asset?.marca ?? "—"} ${asset?.modelo ?? "—"}`;
           const amount = money(x.cuota_fija_mensual);
           const href = `/canal/cotizaciones/${x.id}`;
           return (
             <article key={x.id} className="glass-panel grid gap-5 p-5 transition-shadow hover:shadow-[0_14px_34px_rgba(23,50,80,0.1)] sm:p-6 lg:grid-cols-[minmax(0,1fr)_auto] lg:items-center lg:gap-6">
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-                  <Link href={href} className="min-w-0 truncate text-sm font-bold text-ink hover:text-brand-text">{client}</Link>
+                  <div className="flex min-w-0 flex-wrap items-center gap-2">
+                    <Link href={href} className="min-w-0 truncate text-sm font-bold text-ink hover:text-brand-text">{client}</Link>
+                    <BranchPill kind={kind} />
+                  </div>
                   <span className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface-muted px-2.5 py-0.5 text-[11px] text-ink-muted">
                     <CalendarRange className="size-3 text-brand-text" aria-hidden="true" />
                     Vigencia <span className="font-semibold text-ink">{day(x.fecha_inicio_vigencia)} – {day(x.fecha_fin_vigencia)}</span>
                   </span>
                 </div>
                 <dl className="mt-4 grid grid-cols-1 gap-x-6 gap-y-3 min-[480px]:grid-cols-2 md:flex md:flex-wrap md:gap-x-8 md:gap-y-4">
-                  <Meta icon={Car} label="Vehículo" value={vehicle} />
-                  <Meta icon={RectangleHorizontal} label="Placa" value={plate ?? "Sin placa"} mono={Boolean(plate)} />
+                  <AssetMeta kind={kind} name={vehicle} plate={asset?.placa ?? null} imei={asset?.imei ?? null} />
                   <Meta icon={Package} label="Producto" value={rel(x.producto, "nombre")} />
                   <Meta icon={Building2} label="Aseguradora" value={rel(x.aseguradora, "nombre_comercial")} />
                 </dl>
@@ -110,7 +114,7 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ q
                       <Eye className="size-[18px]" aria-hidden="true" />
                     </Link>
                   </ActionTip>
-                  <DeleteOrderButton quoteId={x.id} client={client} vehicle={plate ? `${vehicle} · ${plate}` : vehicle} amount={amount} />
+                  <DeleteOrderButton quoteId={x.id} client={client} vehicle={id ? `${vehicle} · ${id}` : vehicle} amount={amount} />
                 </div>
               </div>
             </article>
