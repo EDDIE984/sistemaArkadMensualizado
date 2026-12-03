@@ -1,7 +1,6 @@
 "use client";
-import Link from "next/link";
 import { useActionState, useState } from "react";
-import { LoaderCircle, Save, ShieldCheck } from "lucide-react";
+import { LoaderCircle, Save } from "lucide-react";
 import { saveAssistedClient } from "@/app/actions/channel";
 import { initialChannelState } from "@/lib/channel/action-state";
 import { useCedulaLookup } from "@/lib/cedula/use-cedula-lookup";
@@ -83,11 +82,6 @@ export function AssistedClientForm({ cities }: { cities: { id: string; nombre: s
         </Field>
       </div>
       <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-end">
-        {state.clientId && (
-          <Link href={`/canal/cotizaciones/nueva?cliente=${state.clientId}`} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-brand px-5 text-sm font-bold text-ink">
-            <ShieldCheck className="size-4" />Cotizar para este cliente
-          </Link>
-        )}
         <button disabled={pending} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-full bg-ink px-5 text-sm font-bold text-white disabled:opacity-60">
           {pending ? <LoaderCircle className="size-4 animate-spin" /> : <Save className="size-4" />}
           {pending ? "Guardando…" : "Registrar cliente"}

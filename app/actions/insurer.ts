@@ -61,13 +61,15 @@ export async function saveProduct(_: InsurerActionState, formData: FormData): Pr
   let branchChanged = false;
   if (parsed.data.id) {
     // Las cotizaciones guardan el bien y la tasa de su ramo: con cotizaciones el ramo ya no se cambia.
-    const { data: current, error: currentError } = await db.from("producto").select("aseguradora_ramo_id").eq("id", parsed.data.id).eq("aseguradora_id", session.insurerId!).maybeSingle();
+    const { data: current, error: currentError } = await db.from("producto").select("aseguradora_ramo_id,canal_id").eq("id", parsed.data.id).eq("aseguradora_id", session.insurerId!).maybeSingle();
     if (currentError || !current) return failure("No pudimos guardar el producto.");
     branchChanged = current.aseguradora_ramo_id !== branch.id;
-    if (branchChanged) {
+    const channelChanged = current.canal_id !== channel.id;
+    if (branchChanged || channelChanged) {
       const { data: quoted, error: quotedError } = await db.from("cotizacion").select("id").eq("producto_id", parsed.data.id).limit(1);
       if (quotedError) return failure("No pudimos guardar el producto.");
-      if (quoted.length) return failure("Este producto ya tiene cotizaciones; no se puede cambiar su ramo. Crea otro producto.");
+      // Regla 21: las órdenes y pólizas se quedan en el canal que las vendió.
+      if (quoted.length) return failure(`Este producto ya tiene órdenes; no se puede cambiar su ${branchChanged ? "ramo" : "canal"}. Crea otro producto.`);
     }
   }
   const values = { aseguradora_id: session.insurerId!, canal_id: channel.id, aseguradora_ramo_id: branch.id, nombre: parsed.data.name, aplica_todas_ciudades: parsed.data.allCities, comision_canal_pct: Math.round(parsed.data.commission * 100) / 10000 }; // UI captura % (12) → se guarda fracción 0..1 (0.12)

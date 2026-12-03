@@ -27,11 +27,25 @@ export async function getQuoteFormData(clientId: string, scope?: { insurerId: st
   const { data: products, error } = await productQuery;
   if (error) throw error;
 
-  const { data: vehicles, error: vehicleError } = await db
+  // Regla 21: un canal solo ve los bienes de sus propias órdenes, aunque el cliente
+  // también compre en otros canales. El cliente en autogestión ve todos los suyos.
+  let ownAssetIds: string[] | null = null;
+  if (scope) {
+    const { data: quoted, error: quotedError } = await db
+      .from("cotizacion")
+      .select("vehiculo_id")
+      .eq("cliente_id", clientId)
+      .eq("canal_id", scope.channelId);
+    if (quotedError) throw quotedError;
+    ownAssetIds = [...new Set((quoted || []).map((row) => row.vehiculo_id).filter((id): id is string => Boolean(id)))];
+  }
+  let vehicleQuery = db
     .from("vehiculo")
     .select("id,tipo_vehiculo_id,marca,modelo,anio,color,valor_asegurado,estado_vh,uso,placa,tipo_bien,imei")
     .eq("cliente_id", clientId)
     .order("marca");
+  if (ownAssetIds) vehicleQuery = vehicleQuery.in("id", ownAssetIds);
+  const { data: vehicles, error: vehicleError } = ownAssetIds?.length === 0 ? { data: [], error: null } : await vehicleQuery;
   if (vehicleError) throw vehicleError;
 
   return {

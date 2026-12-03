@@ -171,7 +171,7 @@ export async function createQuoteWithConnection(connection: PoolClient, input: C
 
   let vehicle: Vehicle;
   if (isPhone) {
-    vehicle = await resolvePhone(connection, input, effectiveClientId, ownAssetId, reusedAssetId);
+    vehicle = await resolvePhone(connection, input, effectiveClientId, ownAssetId, reusedAssetId, scopeChannelId);
   } else if (ownAssetId) {
     await one(connection, `select 1 from tipo_vehiculo where id=$1 and producto_id=$2`, [input.vehicleTypeId, input.productId], "el tipo de vehículo del producto");
     const updated = await connection.query<Vehicle>(`
@@ -187,8 +187,8 @@ export async function createQuoteWithConnection(connection: PoolClient, input: C
     vehicle = await one<Vehicle>(connection, `
       select v.id,v.tipo_vehiculo_id,v.marca,v.modelo,v.color,v.valor_asegurado,v.estado_vh,v.uso
       from vehiculo v join tipo_vehiculo tv on tv.id=v.tipo_vehiculo_id and tv.producto_id=$3
-      where v.id=$1 and v.cliente_id=$2 and v.tipo_bien='VEHICULO' and v.color is not null
-    `, [reusedAssetId, effectiveClientId, input.productId], "el vehículo seleccionado para este producto");
+      where v.id=$1 and v.cliente_id=$2 and v.tipo_bien='VEHICULO' and v.color is not null and ${ownChannelAsset(4)}
+    `, [reusedAssetId, effectiveClientId, input.productId, scopeChannelId], "el vehículo seleccionado para este producto");
   } else {
     const inserted = await connection.query<Vehicle>(`
       insert into vehiculo (
@@ -374,6 +374,9 @@ export async function createQuoteWithConnection(connection: PoolClient, input: C
   return quoteId;
 }
 
+/** Regla 21: en una orden de canal (parámetro `$n`) solo se reutiliza un bien que ya está en una cotización de ese canal. */
+const ownChannelAsset = (n: number) => `($${n}::uuid is null or exists (select 1 from cotizacion q where q.vehiculo_id=v.id and q.canal_id=$${n}))`;
+
 type Pricing = { averageRate: number; riskLevel: number | null; annualRate: (year: number) => number };
 
 /** Asistencia Celular (regla 20): una tasa mensual por producto, igual todos los años. */
@@ -384,12 +387,12 @@ function phonePricing(monthlyRate: string | null): Pricing {
 }
 
 /** Registra, corrige o reutiliza el celular asegurado. */
-async function resolvePhone(connection: PoolClient, input: CreateQuoteInput, clientId: string, quotedId: string | null, reusedId?: string): Promise<Vehicle> {
+async function resolvePhone(connection: PoolClient, input: CreateQuoteInput, clientId: string, quotedId: string | null, reusedId: string | undefined, channelId: string | null): Promise<Vehicle> {
   const columns = "id,tipo_vehiculo_id,marca,modelo,color,valor_asegurado,estado_vh,uso";
   if (reusedId) {
     return one<Vehicle>(connection, `
-      select ${columns} from vehiculo where id=$1 and cliente_id=$2 and tipo_bien='CELULAR'
-    `, [reusedId, clientId], "el equipo seleccionado");
+      select ${columns} from vehiculo v where v.id=$1 and v.cliente_id=$2 and v.tipo_bien='CELULAR' and ${ownChannelAsset(3)}
+    `, [reusedId, clientId, channelId], "el equipo seleccionado");
   }
   const parsed = assetSchema.safeParse({ ...input, assetKind: "CELULAR" });
   const missing = parsed.success ? assetErrors(parsed.data) : null;

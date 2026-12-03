@@ -4,27 +4,29 @@ import { getDbPool } from "@/lib/db/pool";
 import type { AssetKind } from "@/lib/quotes/branch";
 
 /*
- * Resúmenes de canal y aseguradora. El alcance siempre sigue al canal dueño
- * del producto (`producto.canal_id`), nunca al `cotizacion.canal_id`: así las
- * cotizaciones de autogestión se atribuyen al producto INDIVIDUAL correcto.
+ * Resúmenes de canal y aseguradora. El alcance sigue al canal dueño de la
+ * orden (regla 21): `cotizacion.canal_id`, y en autogestión (canal nulo) el
+ * del producto INDIVIDUAL. Así una póliza no cambia de canal aunque su
+ * producto se mueva.
  */
+const OWNER_CHANNEL = "coalesce(c.canal_id, p.canal_id)";
 
 export type Period = { from: string; to: string };
 export type SummaryScope = { insurerId: string | null; channelId: string | null; productIds: string[] };
 
 const TZ_TODAY = "(now() at time zone 'America/Guayaquil')::date";
 
-// Parámetros compartidos: $1 aseguradora, $2 canal dueño del producto,
+// Parámetros compartidos: $1 aseguradora, $2 canal dueño de la orden,
 // $3 productos. Las fechas de los CTE de período son siempre $4 y $5.
 const SCOPE_WHERE = `
   where ($1::uuid is null or c.aseguradora_id = $1)
-    and ($2::uuid is null or p.canal_id = $2)
+    and ($2::uuid is null or ${OWNER_CHANNEL} = $2)
     and (cardinality($3::uuid[]) = 0 or c.producto_id = any($3::uuid[]))`;
 
 /** Pólizas emitidas en el período. */
 const ISSUED = `
   issued as (
-    select po.id as poliza_id, po.fecha_emision, c.cliente_id, c.producto_id, c.vehiculo_id, p.canal_id as channel_id
+    select po.id as poliza_id, po.fecha_emision, c.cliente_id, c.producto_id, c.vehiculo_id, ${OWNER_CHANNEL} as channel_id
     from poliza po
     join cotizacion c on c.id = po.cotizacion_id
     join producto p on p.id = c.producto_id
@@ -34,7 +36,7 @@ const ISSUED = `
 /** Cuotas no canceladas que vencen en el período, con su desglose mensual. */
 const PRODUCTION = `
   production as (
-    select po.id as poliza_id, c.id as cotizacion_id, c.cliente_id, c.producto_id, c.vehiculo_id, p.canal_id as channel_id,
+    select po.id as poliza_id, c.id as cotizacion_id, c.cliente_id, c.producto_id, c.vehiculo_id, ${OWNER_CHANNEL} as channel_id,
            t.fecha_vencimiento, m.prima_neta_mes, m.super_bancos, m.seguro_campesino, m.derechos_emision,
            m.subtotal, m.iva, m.prima_total_mes, m.comision_canal
     from poliza po
@@ -136,7 +138,7 @@ export async function getSummary(scope: SummaryScope, period: Period, expiry: Pe
        left join iss on iss.producto_id = p.id
        where ($1::uuid is null or p.activo)
          and ($1::uuid is null or p.aseguradora_id = $1)
-         and ($2::uuid is null or p.canal_id = $2)
+         and ($2::uuid is null or p.canal_id = $2 or prod.producto_id is not null or iss.producto_id is not null)
          and (cardinality($3::uuid[]) = 0 or p.id = any($3::uuid[]))
        order by policies desc, vehicles desc, p.nombre`,
       args,
@@ -217,7 +219,7 @@ export async function getExpiring(scope: SummaryScope, window: Period): Promise<
      join producto p on p.id = c.producto_id
      join cliente cl on cl.id = c.cliente_id
      join vehiculo v on v.id = c.vehiculo_id
-     left join canal ch on ch.id = p.canal_id
+     left join canal ch on ch.id = ${OWNER_CHANNEL}
      ${SCOPE_WHERE} and po.estado = 'VIGENTE' and po.fecha_fin_vigencia between $4::date and $5::date
      order by po.fecha_fin_vigencia, cl.nombre_razon_social`,
     [...scopeValues(scope), window.from, window.to],

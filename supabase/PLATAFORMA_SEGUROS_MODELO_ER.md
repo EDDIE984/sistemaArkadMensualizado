@@ -803,7 +803,7 @@ queda `NULL` y `estado_registro = SIN_ACCESO`; esto permite cotizar, pero no
 iniciar sesión. `CANAL_CLIENTE` registra la relación operativa para que el
 canal pueda volver a encontrar a ese cliente sin exponer el catálogo global.
 Los clientes existentes solo se vinculan mediante coincidencia exacta de
-identificación o correo. Una futura invitación verificada podrá establecer la
+identificación o correo; si ya existe, se reutiliza sin aviso (regla 21). Una futura invitación verificada podrá establecer la
 contraseña y cambiar el estado a `ACTIVO`.
 
 ```mermaid
@@ -1227,6 +1227,25 @@ vía `datos_nuevos.accion`), no cada foto ni cada daño.
       ramos juntos, con etiqueta de ramo y placa o IMEI; la aseguradora puede
       filtrar por ramo. El ramo sale de `PRODUCTO → ASEGURADORA_RAMO →
       RAMO_BASE`.
+
+21. **Aislamiento entre canales.** `CLIENTE` es único en la plataforma y puede
+    estar vinculado a varios canales (`CANAL_CLIENTE`); por ejemplo, un
+    vehículo con el canal A y un celular con el canal B. Cada canal ve solo
+    la información de sus propias órdenes, aunque el cliente sea el mismo.
+    - **Canal dueño de una orden:** `COTIZACION.canal_id`. En autogestión es
+      `NULL` y el dueño es `PRODUCTO.canal_id` (INDIVIDUAL). Pantallas,
+      reportes, Excel y resúmenes usan `coalesce(COTIZACION.canal_id,
+      PRODUCTO.canal_id)`.
+    - **Cliente existente:** si el canal registra una cédula o correo que ya
+      existe, el cliente se reutiliza y se vincula sin aviso. En el registro
+      uno a uno solo se llenan los datos personales que estén vacíos; la carga
+      masiva los actualiza (regla 7).
+    - **Bienes:** un canal solo ve y reutiliza los vehículos o celulares que
+      aparecen en sus propias cotizaciones; nunca los que el cliente registró
+      con otro canal o por autogestión. El cliente en autogestión sí ve todos
+      sus bienes.
+    - **Canal del producto:** solo cambia si el producto no tiene
+      cotizaciones; si ya las tiene, se crea otro producto.
 
 ---
 

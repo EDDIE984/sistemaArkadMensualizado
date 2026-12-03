@@ -19,7 +19,33 @@ import type { QuoteActionState } from "@/lib/quotes/types";
 import { cancelPolicy, CancellationError } from "@/lib/policies/cancel-policy";
 import { parseCancellationWorkbook, saveCancellations, validateCancellationRows, type CancellationRowResult } from "@/lib/channel/bulk-cancellations";
 
-export async function saveAssistedClient(_:ChannelActionState,formData:FormData):Promise<ChannelActionState>{const session=await requireChannelUser();const parsed=clientSchema.safeParse({name:formData.get("name"),identification:formData.get("identification"),email:formData.get("email"),phone:formData.get("phone"),cityId:formData.get("cityId"),birthDate:formData.get("birthDate"),gender:formData.get("gender"),maritalStatus:formData.get("maritalStatus"),address:formData.get("address")||""});if(!parsed.success)return{status:"error",message:"Revisa los datos del cliente.",fields:parsed.error.flatten().fieldErrors as Record<string,string[]>};const db=createAdminClient();const{data:existing}=await db.from("cliente").select("id,nombre_razon_social,email,identificacion").or(`identificacion.eq.${parsed.data.identification},email.ilike.${parsed.data.email}`).limit(1).maybeSingle();let clientId=existing?.id;if(!clientId){const{data,error}=await db.from("cliente").insert({tipo_cliente:"INDIVIDUAL",nombre_razon_social:parsed.data.name,identificacion:parsed.data.identification,email:parsed.data.email,password_hash:null,telefono:parsed.data.phone,ciudad_id:parsed.data.cityId,direccion:parsed.data.address||null,fecha_nacimiento:parsed.data.birthDate,genero:parsed.data.gender,estado_civil:parsed.data.maritalStatus.toUpperCase(),activo:true,estado_registro:"SIN_ACCESO"}).select("id").single();if(error)return{status:"error",message:error.code==="23505"?"Ya existe un cliente con esa identificación o correo.":"No pudimos registrar al cliente."};clientId=data.id;}const{error:linkError}=await db.from("canal_cliente").upsert({canal_id:session.channelId!,cliente_id:clientId,creado_por_usuario_id:session.actorId},{onConflict:"canal_id,cliente_id"});if(linkError)return{status:"error",message:"El cliente existe, pero no pudimos vincularlo con el canal."};await db.from("auditoria").insert({entidad:existing?"CANAL_CLIENTE":"CLIENTE",entidad_id:clientId,accion:"CREACION",datos_nuevos:{canal_id:session.channelId,origen:"CANAL",cliente_nuevo:!existing},usuario_id:session.actorId});revalidatePath("/canal/clientes");return{status:"success",message:existing?`Cliente existente vinculado: ${existing.nombre_razon_social}.`:"Cliente registrado y vinculado correctamente.",clientId};}
+/**
+ * Registra el cliente del canal. Si la cédula o el correo ya existen se reutiliza el
+ * cliente (regla 21): se vincula sin aviso y solo se llenan sus datos vacíos.
+ * Luego pasa directo a cotizar.
+ */
+export async function saveAssistedClient(_:ChannelActionState,formData:FormData):Promise<ChannelActionState>{
+  const session=await requireChannelUser();
+  const parsed=clientSchema.safeParse({name:formData.get("name"),identification:formData.get("identification"),email:formData.get("email"),phone:formData.get("phone"),cityId:formData.get("cityId"),birthDate:formData.get("birthDate"),gender:formData.get("gender"),maritalStatus:formData.get("maritalStatus"),address:formData.get("address")||""});
+  if(!parsed.success)return{status:"error",message:"Revisa los datos del cliente.",fields:parsed.error.flatten().fieldErrors as Record<string,string[]>};
+  const db=createAdminClient();
+  const{data:existing}=await db.from("cliente").select("id,identificacion,telefono,ciudad_id,fecha_nacimiento,genero,estado_civil,direccion").or(`identificacion.eq.${parsed.data.identification},email.ilike.${parsed.data.email}`).limit(1).maybeSingle();
+  let clientId=existing?.id;
+  if(existing){
+    const form={identificacion:parsed.data.identification,telefono:parsed.data.phone,ciudad_id:parsed.data.cityId,fecha_nacimiento:parsed.data.birthDate,genero:parsed.data.gender,estado_civil:parsed.data.maritalStatus.toUpperCase(),direccion:parsed.data.address||null};
+    const missing=Object.fromEntries(Object.entries(form).filter(([key,value])=>value&&!existing[key as keyof typeof form]));
+    if(Object.keys(missing).length){const{error}=await db.from("cliente").update(missing).eq("id",existing.id);if(error)return{status:"error",message:error.code==="23505"?"La cédula/RUC ya pertenece a otro cliente.":"No pudimos completar los datos del cliente."};}
+  }else{
+    const{data,error}=await db.from("cliente").insert({tipo_cliente:"INDIVIDUAL",nombre_razon_social:parsed.data.name,identificacion:parsed.data.identification,email:parsed.data.email,password_hash:null,telefono:parsed.data.phone,ciudad_id:parsed.data.cityId,direccion:parsed.data.address||null,fecha_nacimiento:parsed.data.birthDate,genero:parsed.data.gender,estado_civil:parsed.data.maritalStatus.toUpperCase(),activo:true,estado_registro:"SIN_ACCESO"}).select("id").single();
+    if(error)return{status:"error",message:error.code==="23505"?"Ya existe un cliente con esa identificación o correo.":"No pudimos registrar al cliente."};
+    clientId=data.id;
+  }
+  const{error:linkError}=await db.from("canal_cliente").upsert({canal_id:session.channelId!,cliente_id:clientId,creado_por_usuario_id:session.actorId},{onConflict:"canal_id,cliente_id"});
+  if(linkError)return{status:"error",message:"El cliente existe, pero no pudimos vincularlo con el canal."};
+  await db.from("auditoria").insert({entidad:existing?"CANAL_CLIENTE":"CLIENTE",entidad_id:clientId,accion:"CREACION",datos_nuevos:{canal_id:session.channelId,origen:"CANAL",cliente_nuevo:!existing},usuario_id:session.actorId});
+  revalidatePath("/canal/clientes");
+  redirect(`/canal/cotizaciones/nueva?cliente=${clientId}`);
+}
 
 export async function linkExistingClient(formData:FormData){const session=await requireChannelUser();const parsed=z.object({clientId:z.string().uuid(),identification:z.string().min(5)}).safeParse({clientId:formData.get("clientId"),identification:formData.get("identification")});if(!parsed.success)return;const db=createAdminClient();const{data}=await db.from("cliente").select("id").eq("id",parsed.data.clientId).eq("identificacion",parsed.data.identification).maybeSingle();if(data)await db.from("canal_cliente").upsert({canal_id:session.channelId!,cliente_id:data.id,creado_por_usuario_id:session.actorId},{onConflict:"canal_id,cliente_id"});revalidatePath("/canal/clientes");redirect(`/canal/cotizaciones/nueva?cliente=${parsed.data.clientId}`);}
 
