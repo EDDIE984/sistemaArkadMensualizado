@@ -1,13 +1,13 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ArrowLeft, ArrowRight, Building2, CalendarDays, CarFront, Check, Info, LoaderCircle, ShieldCheck, Smartphone } from "lucide-react";
 import { createQuoteAction } from "@/app/actions/quotes";
 import { previewAssistedQuote } from "@/app/actions/channel";
 import { CertificateDialog } from "@/components/channel/certificate-dialog";
 import { recalculateQuote } from "@/app/actions/insurer";
-import { ASSET_LABELS, BRANCH_LABELS, kindOfBranch, type AssetKind } from "@/lib/quotes/branch";
+import { ASSET_LABELS, BRANCH_LABELS, assetErrors, assetSchema, kindOfBranch, readAsset, type AssetKind } from "@/lib/quotes/branch";
 import { initialQuoteState, type QuoteActionState, type QuoteFormData } from "@/lib/quotes/types";
 
 
@@ -72,6 +72,32 @@ export function QuoteWizard({ data, mode = "self", clientId, quoteId, initial }:
   const vehicle = data.vehicles.find((item) => item.id === existingVehicleId);
   const coverageEndDate = endDate(startDate, Number(duration));
   const coverageDays = inclusiveDays(startDate, coverageEndDate);
+  const formRef = useRef<HTMLFormElement>(null);
+  // Errores del equipo detectados al pulsar Continuar en el paso 2 (mismas reglas que el servidor).
+  const [assetIssues, setAssetIssues] = useState<Record<string, string>>({});
+  const fieldError = (name: string) => assetIssues[name] ?? state.fields?.[name]?.[0];
+
+  // Si el servidor rechaza datos del bien, se vuelve al paso 2 para que el error quede a la vista.
+  const [seenState, setSeenState] = useState(state);
+  if (state !== seenState) {
+    setSeenState(state);
+    if (Object.keys(state.fields ?? {}).some((field) => ASSET_FIELDS.includes(field))) setStep(1);
+  }
+
+  function validateAsset() {
+    if (!isPhone || vehicleMode !== "new" || !formRef.current) return true;
+    const parsed = assetSchema.safeParse(readAsset(new FormData(formRef.current)));
+    const issues: Record<string, string> = parsed.success
+      ? Object.fromEntries(assetErrors(parsed.data))
+      : Object.fromEntries(parsed.error.issues.map((issue) => [String(issue.path[0]), "Revisa este valor."]));
+    setAssetIssues(issues);
+    return Object.keys(issues).length === 0;
+  }
+
+  function goNext() {
+    if (step === 1 && !validateAsset()) return;
+    setStep((value) => Math.min(steps.length - 1, value + 1));
+  }
 
   function selectProduct(id: string) {
     const selected = data.products.find((item) => item.id === id);
@@ -94,7 +120,7 @@ export function QuoteWizard({ data, mode = "self", clientId, quoteId, initial }:
   }
 
   return (
-    <form action={action} className="mt-7">
+    <form ref={formRef} action={action} className="mt-7">
       <input type="hidden" name="vehicleMode" value={vehicleMode} />
       <input type="hidden" name="assetKind" value={kind} />
       {mode==="channel"&&<input type="hidden" name="clientId" value={clientId}/>}
@@ -147,12 +173,12 @@ export function QuoteWizard({ data, mode = "self", clientId, quoteId, initial }:
                 </div>
               ) : isPhone ? (
                 <div key="celular" className="mt-6 grid gap-4 sm:grid-cols-2">
-                  <Field label="Marca" error={state.fields?.brand?.[0]}><input name="brand" maxLength={80} value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Samsung" className={inputClass} /></Field>
-                  <Field label="Modelo" error={state.fields?.model?.[0]}><input name="model" maxLength={80} value={model} onChange={(e) => setModel(e.target.value)} placeholder="Galaxy S24" className={inputClass} /></Field>
-                  <Field label="IMEI" error={state.fields?.imei?.[0]}><input name="imei" inputMode="numeric" maxLength={20} placeholder="15 dígitos" defaultValue={initial?.vehicle.imei ?? ""} className={inputClass} /><span className="mt-1.5 block text-xs leading-5 text-ink-subtle">Marca *#06# en el celular para verlo.</span></Field>
-                  <Field label="Color" error={state.fields?.color?.[0]}><input name="color" maxLength={50} defaultValue={initial?.vehicle.color ?? ""} placeholder="Negro" className={inputClass} /></Field>
-                  <Field label="Valor asegurado" error={state.fields?.insuredValue?.[0]}><input name="insuredValue" type="number" min="1" step="0.01" defaultValue={initial?.vehicle.insuredValue ?? ""} inputMode="decimal" className={inputClass} /></Field>
-                  <Field label="Estado" error={state.fields?.vehicleStatus?.[0]}><select name="vehicleStatus" defaultValue={initial?.vehicle.status ?? "NUEVO"} className={inputClass}><option value="NUEVO">Nuevo</option><option value="USADO">Usado</option></select></Field>
+                  <Field label="Marca" error={fieldError("brand")}><input name="brand" maxLength={80} value={brand} onChange={(e) => setBrand(e.target.value)} placeholder="Samsung" className={inputClass} /></Field>
+                  <Field label="Modelo" error={fieldError("model")}><input name="model" maxLength={80} value={model} onChange={(e) => setModel(e.target.value)} placeholder="Galaxy S24" className={inputClass} /></Field>
+                  <Field label="IMEI" error={fieldError("imei")}><input name="imei" inputMode="numeric" maxLength={20} placeholder="15 dígitos" defaultValue={initial?.vehicle.imei ?? ""} className={inputClass} /><span className="mt-1.5 block text-xs leading-5 text-ink-subtle">Marca *#06# en el celular para verlo.</span></Field>
+                  <Field label="Color" error={fieldError("color")}><input name="color" maxLength={50} defaultValue={initial?.vehicle.color ?? ""} placeholder="Negro" className={inputClass} /></Field>
+                  <Field label="Valor asegurado" error={fieldError("insuredValue")}><input name="insuredValue" type="number" min="1" step="0.01" defaultValue={initial?.vehicle.insuredValue ?? ""} inputMode="decimal" className={inputClass} /></Field>
+                  <Field label="Estado" error={fieldError("vehicleStatus")}><select name="vehicleStatus" defaultValue={initial?.vehicle.status ?? "NUEVO"} className={inputClass}><option value="NUEVO">Nuevo</option><option value="USADO">Usado</option></select></Field>
                 </div>
               ) : (
                 <div key="vehiculo" className="mt-6 grid gap-4 sm:grid-cols-2">
@@ -200,13 +226,16 @@ export function QuoteWizard({ data, mode = "self", clientId, quoteId, initial }:
 
         <div className="flex items-center justify-between gap-3 border-t border-line px-4 py-4 sm:px-7">
           <button type="button" onClick={() => setStep((value) => Math.max(0, value - 1))} disabled={step === 0 || pending} className="inline-flex min-h-11 items-center gap-2 rounded-full px-4 text-sm font-semibold text-ink-muted hover:bg-ink/5 disabled:invisible"><ArrowLeft className="size-4" /> Atrás</button>
-          {step < steps.length - 1 ? <button type="button" onClick={() => setStep((value) => Math.min(steps.length - 1, value + 1))} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-ink px-5 text-sm font-bold text-white hover:opacity-90">Continuar <ArrowRight className="size-4" /></button> : <button type="submit" disabled={pending} className="inline-flex min-h-12 items-center gap-2 rounded-full bg-brand px-6 text-sm font-bold text-ink hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60">{pending ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}{pending ? (isEdit ? "Recalculando…" : "Calculando…") : (isEdit ? "Recalcular cotización" : `Calcular ${docName}`)}</button>}
+          {step < steps.length - 1 ? <button type="button" onClick={goNext} className="inline-flex min-h-11 items-center gap-2 rounded-full bg-ink px-5 text-sm font-bold text-white hover:opacity-90">Continuar <ArrowRight className="size-4" /></button> : <button type="submit" disabled={pending} className="inline-flex min-h-12 items-center gap-2 rounded-full bg-brand px-6 text-sm font-bold text-ink hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-60">{pending ? <LoaderCircle className="size-4 animate-spin" /> : <ShieldCheck className="size-4" />}{pending ? (isEdit ? "Recalculando…" : "Calculando…") : (isEdit ? "Recalcular cotización" : `Calcular ${docName}`)}</button>}
         </div>
       </div>
       {showCertificate && <CertificateDialog preview={state.preview!} formData={lastForm!} onCancel={() => setDismissedPreview(state)} />}
     </form>
   );
 }
+
+/** Campos del paso 2: si el servidor marca alguno, el asistente vuelve a ese paso. */
+const ASSET_FIELDS = ["existingVehicleId", "vehicleTypeId", "brand", "model", "year", "color", "insuredValue", "vehicleStatus", "use", "plate", "imei"];
 
 function StepHeading({ icon, id, eyebrow, title: heading, description }: { icon: React.ReactNode; id: string; eyebrow: string; title: string; description: string }) {
   return <header className="flex gap-4"><span className="flex size-11 shrink-0 items-center justify-center rounded-full border border-brand/25 bg-brand/10 text-brand [&_svg]:size-5">{icon}</span><div><p className="text-[10px] font-bold uppercase tracking-[0.18em] text-brand-text/80">{eyebrow}</p><h2 id={id} className="mt-1 text-2xl font-bold tracking-[-0.025em] sm:text-3xl">{heading}</h2><p className="mt-2 max-w-2xl text-sm leading-6 text-ink-muted">{description}</p></div></header>;
